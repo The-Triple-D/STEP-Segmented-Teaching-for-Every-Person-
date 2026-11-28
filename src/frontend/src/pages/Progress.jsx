@@ -1,48 +1,23 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
+import { loadProgressDashboard } from '../context/progressApi.js'
 import './Progress.css'
-
-const mockCourses = [
-  {
-    id: 'course-1',
-    title: 'Introduction to Networking',
-    completedSegments: 8,
-    totalSegments: 10,
-  },
-  {
-    id: 'course-2',
-    title: 'Database Fundamentals',
-    completedSegments: 3,
-    totalSegments: 10,
-  },
-  {
-    id: 'course-3',
-    title: 'Introduction to Programming',
-    completedSegments: 10,
-    totalSegments: 10,
-  },
-]
-
-const mockStreak = {
-  currentStreak: 3,
-  week: [
-    { day: 'Monday', studied: false },
-    { day: 'Tuesday', studied: false },
-    { day: 'Wednesday', studied: true },
-    { day: 'Thursday', studied: true },
-    { day: 'Friday', studied: true },
-    { day: 'Saturday', studied: false },
-    { day: 'Sunday', studied: false },
-  ],
-}
 
 function getPercentage(course) {
   if (course.totalSegments === 0) {
     return 0
   }
 
-  return Math.round(
-    (course.completedSegments / course.totalSegments) * 100
+  if (course.completedSegments === course.totalSegments) {
+    return 100
+  }
+
+  return Math.min(
+    99,
+    Math.round(
+      (course.completedSegments / course.totalSegments) * 100
+    )
   )
 }
 
@@ -61,32 +36,56 @@ function getCourseStatus(course) {
   return 'Not started'
 }
 
-export default function Progress({ dashboardUser }) {
-  const { user } = useAuth()
+function StudentProgressDashboard({ userId, dashboardUser }) {
+  const [result, setResult] = useState({
+    status: 'loading',
+    data: null,
+  })
 
-  if (!user || String(user.role).toLowerCase() !== 'student') {
-    return (
-      <section className="progress-shell" aria-labelledby="progress-title">
-        <div className="progress-heading">
-          <h1 id="progress-title">Student Progress</h1>
+  const [attempt, setAttempt] = useState(0)
 
-          <p>
-            The personal learning progress dashboard is only
-            available to student accounts.
-          </p>
-        </div>
+  useEffect(() => {
+    const controller = new AbortController()
 
-        <div className="progress-actions">
-          <Link to="/dashboard" className="progress-browse-link">
-            Back to Home
-          </Link>
-        </div>
-      </section>
-    )
+    async function load() {
+      try {
+        const data = await loadProgressDashboard(
+          userId,
+          controller.signal
+        )
+
+        if (controller.signal.aborted) return
+
+        setResult({
+          status: 'success',
+          data,
+        })
+      } catch {
+        if (controller.signal.aborted) return
+
+        setResult({
+          status: 'error',
+          data: null,
+        })
+      }
+    }
+
+    load()
+
+    return () => controller.abort()
+  }, [userId, attempt])
+
+  function retry() {
+    setResult({
+      status: 'loading',
+      data: null,
+    })
+
+    setAttempt((value) => value + 1)
   }
 
-  const courses = mockCourses
-  const streak = mockStreak
+  const courses = result.data?.courses ?? []
+  const streak = result.data?.streak
 
   const coursesStarted = courses.filter(
     (course) => course.completedSegments > 0
@@ -118,135 +117,167 @@ export default function Progress({ dashboardUser }) {
           Every small step is progress.
           Learn at your own pace.
         </p>
-
-        <p className="progress-sample-note">
-          Sample data — dashboard preview.
-        </p>
       </div>
 
-      <section
-        className="progress-section"
-        aria-labelledby="progress-overview-title"
-      >
-        <h2 id="progress-overview-title">Progress overview</h2>
-
-        <dl className="progress-overview">
-          <div className="progress-stat">
-            <dt>Courses started</dt>
-            <dd>{coursesStarted}</dd>
-          </div>
-
-          <div className="progress-stat">
-            <dt>Courses completed</dt>
-            <dd>{coursesCompleted}</dd>
-          </div>
-
-          <div className="progress-stat">
-            <dt>Segments completed</dt>
-            <dd>{segmentsCompleted}</dd>
-          </div>
-
-          <div className="progress-stat">
-            <dt>Study streak</dt>
-            <dd>
-              {streak.currentStreak}{' '}
-              {streak.currentStreak === 1 ? 'day' : 'days'}
-            </dd>
-          </div>
-        </dl>
-      </section>
-
-      <section
-        className="progress-section"
-        aria-labelledby="course-progress-title"
-      >
-        <h2 id="course-progress-title">Course progress</h2>
-
-        <div className="progress-courses">
-          {courses.length === 0 && (
-            <p>
-              Your course progress will appear here
-              when you start learning.
-            </p>
-          )}
-
-          {courses.map((course) => {
-            const percentage = getPercentage(course)
-
-            return (
-              <article className="progress-course-card" key={course.id}>
-                <div className="progress-course-heading">
-                  <h3>{course.title}</h3>
-
-                  <span className="progress-percentage">
-                    {percentage}%
-                  </span>
-                </div>
-
-                <progress
-                  className="progress-bar"
-                  value={percentage}
-                  max={100}
-                  aria-label={`${course.title} progress`}
-                >
-                  {percentage}%
-                </progress>
-
-                <div className="progress-course-details">
-                  <span>
-                    {course.completedSegments} of{' '}
-                    {course.totalSegments} segments completed
-                  </span>
-
-                  <span className="progress-course-status">
-                    {getCourseStatus(course)}
-                  </span>
-                </div>
-              </article>
-            )
-          })}
+      {result.status === 'loading' && (
+        <div className="progress-message">
+          <p role="status">Loading your progress...</p>
         </div>
-      </section>
+      )}
 
-      <section
-        className="progress-section progress-streak-card"
-        aria-labelledby="progress-streak-title"
-      >
-        <h2 id="progress-streak-title">Your learning streak</h2>
+      {result.status === 'error' && (
+        <div className="progress-message">
+          <p role="alert">
+            Unable to load your progress.
+            Please check your connection and try again.
+          </p>
 
-        <p className="progress-streak-count">
-          {streak.currentStreak}{' '}
-          {streak.currentStreak === 1
-            ? 'consecutive day'
-            : 'consecutive days'}
-        </p>
+          <button
+            type="button"
+            className="progress-browse-link"
+            onClick={retry}
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
-        <p className="progress-muted">Sample study week</p>
+      {result.status === 'success' && (
+        <>
+          <section
+            className="progress-section"
+            aria-labelledby="progress-overview-title"
+          >
+            <h2 id="progress-overview-title">Progress overview</h2>
 
-        <ul className="progress-week">
-          {streak.week.map((item) => (
-            <li
-              key={item.day}
-              className={`progress-day${item.studied ? ' progress-day-studied' : ''}`}
-            >
-              <span>{item.day.slice(0, 3)}</span>
+            <dl className="progress-overview">
+              <div className="progress-stat">
+                <dt>Courses started</dt>
+                <dd>{coursesStarted}</dd>
+              </div>
 
-              <span className="progress-day-symbol" aria-hidden="true">
-                {item.studied ? '✓' : '—'}
-              </span>
+              <div className="progress-stat">
+                <dt>Courses completed</dt>
+                <dd>{coursesCompleted}</dd>
+              </div>
 
-              <span className="progress-day-status">
-                {item.studied ? 'Studied' : 'No session'}
-              </span>
-            </li>
-          ))}
-        </ul>
+              <div className="progress-stat">
+                <dt>Segments completed</dt>
+                <dd>{segmentsCompleted}</dd>
+              </div>
 
-        <p className="progress-muted">
-          Every learning session counts.
-          Taking breaks is okay too.
-        </p>
-      </section>
+              <div className="progress-stat">
+                <dt>Study streak</dt>
+                <dd>
+                  {streak.currentStreak}{' '}
+                  {streak.currentStreak === 1 ? 'day' : 'days'}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section
+            className="progress-section"
+            aria-labelledby="course-progress-title"
+          >
+            <h2 id="course-progress-title">Course progress</h2>
+
+            <div className="progress-courses">
+              {courses.length === 0 && (
+                <div className="progress-message">
+                  <p>No courses are available yet.</p>
+                </div>
+              )}
+
+              {courses.map((course) => {
+                const percentage = getPercentage(course)
+
+                return (
+                  <article className="progress-course-card" key={course.id}>
+                    <div className="progress-course-heading">
+                      <h3>{course.title}</h3>
+
+                      <span className="progress-percentage">
+                        {percentage}%
+                      </span>
+                    </div>
+
+                    <progress
+                      className="progress-bar"
+                      value={percentage}
+                      max={100}
+                      aria-label={`${course.title} progress`}
+                    >
+                      {percentage}%
+                    </progress>
+
+                    <div className="progress-course-details">
+                      <span>
+                        {course.completedSegments} of{' '}
+                        {course.totalSegments} segments completed
+                      </span>
+
+                      <span className="progress-course-status">
+                        {getCourseStatus(course)}
+                      </span>
+                    </div>
+
+                    {course.totalSegments === 0 && (
+                      <p className="progress-muted">
+                        No learning segments are available yet.
+                      </p>
+                    )}
+                  </article>
+                )
+              })}
+            </div>
+          </section>
+
+          <section
+            className="progress-section progress-streak-card"
+            aria-labelledby="progress-streak-title"
+          >
+            <h2 id="progress-streak-title">Your learning streak</h2>
+
+            <p className="progress-streak-count">
+              {streak.currentStreak}{' '}
+              {streak.currentStreak === 1
+                ? 'consecutive day'
+                : 'consecutive days'}
+            </p>
+
+            <p className="progress-muted">This week's study activity</p>
+
+            <ul className="progress-week">
+              {streak.week.map((item) => (
+                <li
+                  key={item.day}
+                  className={`progress-day${item.studied ? ' progress-day-studied' : ''}`}
+                >
+                  <span>{item.day.slice(0, 3)}</span>
+
+                  <span className="progress-day-symbol" aria-hidden="true">
+                    {item.studied ? '✓' : '—'}
+                  </span>
+
+                  <span className="progress-day-status">
+                    {item.studied
+                      ? 'Studied'
+                      : item.upcoming
+                        ? 'Upcoming'
+                        : 'No completion'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            <p className="progress-muted">
+              Streaks count days with new segment completions.
+              Taking breaks is okay too.
+            </p>
+          </section>
+        </>
+      )}
 
       <div className="progress-actions">
         <Link to="/courses" className="progress-browse-link">
@@ -263,5 +294,38 @@ export default function Progress({ dashboardUser }) {
         )}
       </div>
     </section>
+  )
+}
+
+export default function Progress({ dashboardUser }) {
+  const { user } = useAuth()
+
+  if (!user || String(user.role).toLowerCase() !== 'student') {
+    return (
+      <section className="progress-shell" aria-labelledby="progress-title">
+        <div className="progress-heading">
+          <h1 id="progress-title">Student Progress</h1>
+
+          <p>
+            The personal learning progress dashboard is only
+            available to student accounts.
+          </p>
+        </div>
+
+        <div className="progress-actions">
+          <Link to="/dashboard" className="progress-browse-link">
+            Back to Home
+          </Link>
+        </div>
+      </section>
+    )
+  }
+
+  return (
+    <StudentProgressDashboard
+      key={user.id}
+      userId={user.id}
+      dashboardUser={dashboardUser}
+    />
   )
 }

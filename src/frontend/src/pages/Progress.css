@@ -20,11 +20,6 @@
   color: var(--page-text-muted);
 }
 
-.progress-heading .progress-sample-note {
-  margin-top: 0.75rem;
-  font-size: 0.85rem;
-}
-
 .progress-section {
   margin-bottom: 2rem;
 }
@@ -250,4 +245,24 @@
   .progress-browse-link {
     width: 100%;
   }
+}
+
+.progress-message {
+  margin-bottom: 2rem;
+  padding: 1.25rem;
+  background: var(--surface-glass);
+  border: 1px solid var(--surface-border);
+  border-radius: 16px;
+  color: var(--page-text);
+}
+
+.progress-message p {
+  margin: 0;
+}
+
+.progress-message button {
+  margin-top: 1rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
 }
