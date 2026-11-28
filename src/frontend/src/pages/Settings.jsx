@@ -17,8 +17,18 @@ export default function Settings() {
   const [message, setMessage] = useState('')
   const [validationError, setValidationError] = useState('')
 
+  const savedLineSpacing = Number(preferences.lineSpacing)
+
+  const safeLineSpacing =
+    Number.isFinite(savedLineSpacing) &&
+    savedLineSpacing >= 1.0 &&
+    savedLineSpacing <= 3.0
+      ? Math.round(savedLineSpacing * 10) / 10
+      : 1.5
+
   const draft = {
     ...preferences,
+    lineSpacing: safeLineSpacing,
     ...changes,
   }
 
@@ -43,8 +53,8 @@ export default function Settings() {
       return
     }
 
-    if (!Number.isFinite(lineSpacing) || lineSpacing <= 0) {
-      setValidationError('Line spacing must be greater than zero.')
+    if (!Number.isFinite(lineSpacing) || lineSpacing < 1.0 || lineSpacing > 3.0) {
+      setValidationError('Line spacing must be between 1.0 and 3.0.')
       return
     }
 
@@ -62,7 +72,7 @@ export default function Settings() {
       payload.fontSize = fontSize
     }
 
-    if ('lineSpacing' in payload) {
+    if ('lineSpacing' in payload || savedLineSpacing !== safeLineSpacing) {
       payload.lineSpacing = lineSpacing
     }
 
@@ -119,22 +129,49 @@ export default function Settings() {
             </div>
 
             <div className="settings-field">
-              <label htmlFor="line-spacing">Line spacing</label>
+              <label htmlFor="line-spacing">
+                Line spacing: {Number(draft.lineSpacing).toFixed(1)}
+              </label>
 
               <input
                 id="line-spacing"
-                type="number"
-                min="0"
-                step="any"
-                required
+                type="range"
+                min="1.0"
+                max="3.0"
+                step="0.1"
                 value={draft.lineSpacing}
+                aria-valuetext={`${Number(draft.lineSpacing).toFixed(1)} times the font size`}
                 aria-describedby="line-spacing-help"
-                onChange={(e) => handleChange('lineSpacing', e.target.value)}
+                onChange={(e) => handleChange('lineSpacing', Number(e.target.value))}
               />
 
+              <div className="settings-range-labels">
+                <span>1.0</span>
+                <span>3.0</span>
+              </div>
+
               <small id="line-spacing-help">
-                Suggested values: 1.2, 1.5, or 2.0.
+                Recommended line spacing: 1.5.
               </small>
+            </div>
+
+            <div className="settings-preview">
+              <h2>Reading preview</h2>
+
+              <p
+                style={{
+                  fontSize: `${draft.fontSize / preferences.fontSize}rem`,
+                  lineHeight:
+                    Number.isFinite(Number(draft.lineSpacing)) &&
+                    Number(draft.lineSpacing) >= 1.0 &&
+                    Number(draft.lineSpacing) <= 3.0
+                      ? Number(draft.lineSpacing)
+                      : safeLineSpacing,
+                }}
+              >
+                Learn at your own pace. Make learning comfortable
+                and accessible for you.
+              </p>
             </div>
 
             <div className="settings-field">
@@ -178,22 +215,6 @@ export default function Settings() {
                 <option value="TRANSCRIPT">Transcript</option>
                 <option value="VISUAL_SUMMARY">Visual Summary</option>
               </select>
-            </div>
-
-            <div className="settings-preview">
-              <h2>Reading preview</h2>
-
-              <p
-                style={{
-                  fontSize: `${draft.fontSize / preferences.fontSize}rem`,
-                  lineHeight: Number(draft.lineSpacing) > 0
-                    ? Number(draft.lineSpacing)
-                    : preferences.lineSpacing,
-                }}
-              >
-                Learn at your own pace. Make learning comfortable
-                and accessible for you.
-              </p>
             </div>
 
             <button

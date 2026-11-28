@@ -95,9 +95,10 @@ public class PreferenceService {
 
         if (preference.getLineSpacing() == null ||
                 !Double.isFinite(preference.getLineSpacing()) ||
-                preference.getLineSpacing() <= 0) {
+                preference.getLineSpacing() < 1.0 ||
+                preference.getLineSpacing() > 3.0) {
             throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "Line spacing must be greater than zero");
+                    HttpStatus.BAD_REQUEST, "Line spacing must be between 1.0 and 3.0");
         }
 
         if (preference.getPreferredFormat() == null ||
