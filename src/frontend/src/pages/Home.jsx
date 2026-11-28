@@ -1,10 +1,15 @@
 import { Link, useLocation } from 'react-router-dom'
 import AuthLayout from '../components/AuthLayout.jsx'
 import { useAuth } from '../context/useAuth.js'
+import Progress from './Progress.jsx'
 
 export default function Home() {
   const { user } = useAuth()
   const location = useLocation()
+
+  if (user && String(user.role).toLowerCase() === 'student') {
+    return <Progress dashboardUser={user} />
+  }
 
   if (user) {
     return (

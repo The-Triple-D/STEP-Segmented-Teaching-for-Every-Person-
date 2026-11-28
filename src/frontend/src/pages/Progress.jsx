@@ -1,3 +1,267 @@
-export default function Progress() {
-  return <h1>Progress and streak</h1>
+import { Link } from 'react-router-dom'
+import { useAuth } from '../context/useAuth.js'
+import './Progress.css'
+
+const mockCourses = [
+  {
+    id: 'course-1',
+    title: 'Introduction to Networking',
+    completedSegments: 8,
+    totalSegments: 10,
+  },
+  {
+    id: 'course-2',
+    title: 'Database Fundamentals',
+    completedSegments: 3,
+    totalSegments: 10,
+  },
+  {
+    id: 'course-3',
+    title: 'Introduction to Programming',
+    completedSegments: 10,
+    totalSegments: 10,
+  },
+]
+
+const mockStreak = {
+  currentStreak: 3,
+  week: [
+    { day: 'Monday', studied: false },
+    { day: 'Tuesday', studied: false },
+    { day: 'Wednesday', studied: true },
+    { day: 'Thursday', studied: true },
+    { day: 'Friday', studied: true },
+    { day: 'Saturday', studied: false },
+    { day: 'Sunday', studied: false },
+  ],
+}
+
+function getPercentage(course) {
+  if (course.totalSegments === 0) {
+    return 0
+  }
+
+  return Math.round(
+    (course.completedSegments / course.totalSegments) * 100
+  )
+}
+
+function getCourseStatus(course) {
+  if (
+    course.totalSegments > 0 &&
+    course.completedSegments === course.totalSegments
+  ) {
+    return 'Completed'
+  }
+
+  if (course.completedSegments > 0) {
+    return 'In progress'
+  }
+
+  return 'Not started'
+}
+
+export default function Progress({ dashboardUser }) {
+  const { user } = useAuth()
+
+  if (!user || String(user.role).toLowerCase() !== 'student') {
+    return (
+      <section className="progress-shell" aria-labelledby="progress-title">
+        <div className="progress-heading">
+          <h1 id="progress-title">Student Progress</h1>
+
+          <p>
+            The personal learning progress dashboard is only
+            available to student accounts.
+          </p>
+        </div>
+
+        <div className="progress-actions">
+          <Link to="/dashboard" className="progress-browse-link">
+            Back to Home
+          </Link>
+        </div>
+      </section>
+    )
+  }
+
+  const courses = mockCourses
+  const streak = mockStreak
+
+  const coursesStarted = courses.filter(
+    (course) => course.completedSegments > 0
+  ).length
+
+  const coursesCompleted = courses.filter(
+    (course) =>
+      course.totalSegments > 0 &&
+      course.completedSegments === course.totalSegments
+  ).length
+
+  const segmentsCompleted = courses.reduce(
+    (total, course) => total + course.completedSegments,
+    0
+  )
+
+  return (
+    <section className="progress-shell" aria-labelledby="progress-title">
+      <div className="progress-heading">
+        <h1 id="progress-title">My Progress</h1>
+
+        {dashboardUser && (
+          <p className="progress-welcome">
+            Welcome back, {dashboardUser.firstName}!
+          </p>
+        )}
+
+        <p>
+          Every small step is progress.
+          Learn at your own pace.
+        </p>
+
+        <p className="progress-sample-note">
+          Sample data — dashboard preview.
+        </p>
+      </div>
+
+      <section
+        className="progress-section"
+        aria-labelledby="progress-overview-title"
+      >
+        <h2 id="progress-overview-title">Progress overview</h2>
+
+        <dl className="progress-overview">
+          <div className="progress-stat">
+            <dt>Courses started</dt>
+            <dd>{coursesStarted}</dd>
+          </div>
+
+          <div className="progress-stat">
+            <dt>Courses completed</dt>
+            <dd>{coursesCompleted}</dd>
+          </div>
+
+          <div className="progress-stat">
+            <dt>Segments completed</dt>
+            <dd>{segmentsCompleted}</dd>
+          </div>
+
+          <div className="progress-stat">
+            <dt>Study streak</dt>
+            <dd>
+              {streak.currentStreak}{' '}
+              {streak.currentStreak === 1 ? 'day' : 'days'}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section
+        className="progress-section"
+        aria-labelledby="course-progress-title"
+      >
+        <h2 id="course-progress-title">Course progress</h2>
+
+        <div className="progress-courses">
+          {courses.length === 0 && (
+            <p>
+              Your course progress will appear here
+              when you start learning.
+            </p>
+          )}
+
+          {courses.map((course) => {
+            const percentage = getPercentage(course)
+
+            return (
+              <article className="progress-course-card" key={course.id}>
+                <div className="progress-course-heading">
+                  <h3>{course.title}</h3>
+
+                  <span className="progress-percentage">
+                    {percentage}%
+                  </span>
+                </div>
+
+                <progress
+                  className="progress-bar"
+                  value={percentage}
+                  max={100}
+                  aria-label={`${course.title} progress`}
+                >
+                  {percentage}%
+                </progress>
+
+                <div className="progress-course-details">
+                  <span>
+                    {course.completedSegments} of{' '}
+                    {course.totalSegments} segments completed
+                  </span>
+
+                  <span className="progress-course-status">
+                    {getCourseStatus(course)}
+                  </span>
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      </section>
+
+      <section
+        className="progress-section progress-streak-card"
+        aria-labelledby="progress-streak-title"
+      >
+        <h2 id="progress-streak-title">Your learning streak</h2>
+
+        <p className="progress-streak-count">
+          {streak.currentStreak}{' '}
+          {streak.currentStreak === 1
+            ? 'consecutive day'
+            : 'consecutive days'}
+        </p>
+
+        <p className="progress-muted">Sample study week</p>
+
+        <ul className="progress-week">
+          {streak.week.map((item) => (
+            <li
+              key={item.day}
+              className={`progress-day${item.studied ? ' progress-day-studied' : ''}`}
+            >
+              <span>{item.day.slice(0, 3)}</span>
+
+              <span className="progress-day-symbol" aria-hidden="true">
+                {item.studied ? '✓' : '—'}
+              </span>
+
+              <span className="progress-day-status">
+                {item.studied ? 'Studied' : 'No session'}
+              </span>
+            </li>
+          ))}
+        </ul>
+
+        <p className="progress-muted">
+          Every learning session counts.
+          Taking breaks is okay too.
+        </p>
+      </section>
+
+      <div className="progress-actions">
+        <Link to="/courses" className="progress-browse-link">
+          Browse courses
+        </Link>
+
+        {dashboardUser && (
+          <Link
+            to="/account"
+            className="progress-browse-link progress-account-link"
+          >
+            Edit account
+          </Link>
+        )}
+      </div>
+    </section>
+  )
 }
