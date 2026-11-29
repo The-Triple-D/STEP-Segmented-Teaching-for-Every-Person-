@@ -10,6 +10,7 @@ import SegmentView from './pages/SegmentView.jsx'
 import CheckIn from './pages/CheckIn.jsx'
 import Progress from './pages/Progress.jsx'
 import Settings from './pages/Settings.jsx'
+import InstructorUpload from './pages/InstructorUpload.jsx'
 import Register from './pages/Register.jsx'
 import Login from './pages/Login.jsx'
 import ForgotPassword from './pages/ForgotPassword.jsx'
@@ -37,6 +38,7 @@ export default function App() {
           <Route path="/progress" element={<Progress />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/account" element={<EditAccount />} />
+          <Route path="/instructor/upload" element={<InstructorUpload />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Route>

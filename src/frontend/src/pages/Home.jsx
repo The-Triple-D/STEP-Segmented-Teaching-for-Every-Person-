@@ -7,11 +7,18 @@ export default function Home() {
   const location = useLocation()
 
   if (user) {
+    const isInstructor = String(user.role || '').toLowerCase() === 'instructor'
+
     return (
       <AuthLayout intro={false}>
         <h1>Welcome back, {user.firstName}</h1>
         <p className="center">You are signed in as {user.role}.</p>
         <p><Link className="big-link" to="/courses">Go to courses</Link></p>
+        <p>
+          <Link className="big-link" to="/instructor/upload">
+            {isInstructor ? 'Upload course / lesson' : 'Instructor course & lesson upload'}
+          </Link>
+        </p>
         <p><Link className="big-link big-link--alt" to="/account">Edit account</Link></p>
       </AuthLayout>
     )
