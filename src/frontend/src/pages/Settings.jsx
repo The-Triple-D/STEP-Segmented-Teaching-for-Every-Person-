@@ -89,11 +89,8 @@ export default function Settings() {
   }
 
   return (
-    <section className="settings-shell" aria-labelledby="settings-title">
+    <main id="main-content" className="settings-shell" aria-labelledby="page-title" tabIndex={-1}>
       <div className="settings-card">
-        <h1 id="settings-title">Accessibility settings</h1>
-        <p>Personalize your learning experience.</p>
-
         {loading && (
           <p role="status">Loading your preferences...</p>
         )}
@@ -239,6 +236,6 @@ export default function Settings() {
           )}
         </form>
       </div>
-    </section>
+    </main>
   )
 }

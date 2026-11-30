@@ -1,157 +1,116 @@
-import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { courses as mockCourses } from '../data/mockData.js'
-import './CourseList.css'
-
-const API_BASE = 'http://localhost:8080'
-
-function getStatus(progress) {
-  if (progress >= 100) return 'Completed'
-  if (progress <= 0) return 'Not started'
-  return 'In progress'
-}
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { COURSES, getCourseProgress, getStudentState } from '../context/studentStore';
 
 export default function CourseList() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const [courses, setCourses] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [usingMock, setUsingMock] = useState(false)
+  const navigate = useNavigate();
+  const [state] = useState(() => getStudentState());
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('ALL');
 
-  const query = searchParams.get('q') || ''
-  const statusFilter = searchParams.get('status') || 'all'
+  const filteredCourses = COURSES.filter((course) => {
+    const matchesSearch =
+      course.title.toLowerCase().includes(query.toLowerCase()) ||
+      course.instructor.toLowerCase().includes(query.toLowerCase());
+    if (!matchesSearch) return false;
 
-  useEffect(() => {
-    async function loadCourses() {
-      try {
-        const res = await fetch(`${API_BASE}/course/api/getAllCourses`)
-        if (!res.ok) throw new Error('Failed to load courses')
-        const data = await res.json()
-
-        if (Array.isArray(data) && data.length > 0) {
-          const formatted = data.map((c) => ({
-            ...c,
-            progress: typeof c.progress === 'number' ? c.progress : 0,
-          }))
-          setCourses(formatted)
-          setUsingMock(false)
-        } else {
-          setCourses(mockCourses)
-          setUsingMock(true)
-        }
-      } catch {
-        setCourses(mockCourses)
-        setUsingMock(true)
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    loadCourses()
-  }, [])
-
-  function updateFilter(key, value) {
-    const next = new URLSearchParams(searchParams)
-    if (!value || value === 'all') {
-      next.delete(key)
-    } else {
-      next.set(key, value)
-    }
-    setSearchParams(next)
-  }
-
-  const filteredCourses = courses.filter((course) => {
-    const text = `${course.title || ''} ${course.description || ''}`.toLowerCase()
-    const matchesQuery = text.includes(query.trim().toLowerCase())
-
-    const progress = course.progress ?? 0
-    const matchesStatus =
-      statusFilter === 'all' ||
-      (statusFilter === 'completed' && progress >= 100) ||
-      (statusFilter === 'in-progress' && progress > 0 && progress < 100) ||
-      (statusFilter === 'not-started' && progress <= 0)
-
-    return matchesQuery && matchesStatus
-  })
+    const { completedCount, totalCount } = getCourseProgress(course, state.completedSegmentIds);
+    if (filter === 'COMPLETED') return completedCount === totalCount;
+    if (filter === 'IN_PROGRESS') return completedCount < totalCount;
+    return true;
+  });
 
   return (
-    <div className="course-page">
-      <div>
-        <h1 className="course-page__title">Course list</h1>
-
-        <div className="course-filters">
-          <label className="step-field">
-            <span>Search courses</span>
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => updateFilter('q', e.target.value)}
-              placeholder="Search by code or title..."
-            />
+    <div className="student-page">
+      <main id="main-content" className="student-container" tabIndex={-1}>
+        <div className="student-filter-bar">
+          <label htmlFor="course-search" className="student-sr-only">
+            Search courses
           </label>
+          <input
+            id="course-search"
+            type="search"
+            className="student-search-input"
+            placeholder="Search by course or instructor..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
 
-          <label className="step-field">
-            <span>Status</span>
-            <select
-              value={statusFilter}
-              onChange={(e) => updateFilter('status', e.target.value)}
-            >
-              <option value="all">All courses</option>
-              <option value="in-progress">In progress</option>
-              <option value="completed">Completed</option>
-              <option value="not-started">Not started</option>
-            </select>
-          </label>
+          <div className="student-format-chips" role="group" aria-label="Filter courses">
+            {[
+              { id: 'ALL', label: 'All' },
+              { id: 'IN_PROGRESS', label: 'In progress' },
+              { id: 'COMPLETED', label: 'Completed' }
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`student-chip-btn ${
+                  filter === item.id ? 'student-chip-btn--active' : ''
+                }`}
+                aria-pressed={filter === item.id}
+                onClick={() => setFilter(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {usingMock && (
-          <p className="step-muted-note">
-            Showing sample courses (no courses found in MySQL yet).
-          </p>
-        )}
-      </div>
+        {filteredCourses.length === 0 ? (
+          <div className="student-empty-box">
+            No matching courses found — try clearing your search filter.
+          </div>
+        ) : (
+          <div className="student-course-list">
+            {filteredCourses.map((course) => {
+              const { completedCount, totalCount, percent } = getCourseProgress(
+                course,
+                state.completedSegmentIds
+              );
 
-      {loading ? (
-        <p>Loading courses...</p>
-      ) : filteredCourses.length === 0 ? (
-        <p>No courses match your filter.</p>
-      ) : (
-        <ul className="course-grid">
-          {filteredCourses.map((course) => {
-            const progress = course.progress ?? 0
-            const status = getStatus(progress)
-            const done = progress >= 100
-            return (
-              <li key={course.id}>
-                <Link to={`/courses/${course.id}`} className="course-card">
-                  {done && (
-                    <span className="course-card__star" aria-hidden="true">★</span>
-                  )}
-                  <h2 className="course-card__code">{course.title}</h2>
-                  <p className="course-card__desc">{course.description}</p>
-                  <div className="course-card__meta">
-                    <span>{status}</span>
-                    <span>{progress}%</span>
+              return (
+                <button
+                  key={course.id}
+                  type="button"
+                  className="student-course-row-card"
+                  onClick={() => navigate(`/courses/${course.id}`)}
+                >
+                  <div className="student-course-row-card__top">
+                    <div className="student-course-row-card__title-group">
+                      <span className="student-course-row-card__title">{course.title}</span>
+                    </div>
+                    <span className="student-chevron" aria-hidden="true">
+                      ▸
+                    </span>
                   </div>
-                  <div
-                    className="progress"
-                    role="progressbar"
-                    aria-label={`${course.title} progress`}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={progress}
-                    aria-valuetext={`${status}, ${progress} percent`}
-                  >
+
+                  <p className="student-course-row-card__meta">{course.instructor}</p>
+
+                  <div className="student-course-row-card__progress">
                     <div
-                      className={`progress__fill ${done ? 'progress__fill--done' : 'progress__fill--active'}`}
-                      style={{ width: `${progress}%` }}
-                    />
+                      className="student-linear-bar"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={totalCount}
+                      aria-valuenow={completedCount}
+                      aria-label={`${completedCount} of ${totalCount} completed in ${course.title}`}
+                    >
+                      <div
+                        className="student-linear-bar__fill"
+                        style={{ width: `${percent}%` }}
+                      />
+                    </div>
+                    <span className="student-course-row-card__count">
+                      {completedCount} of {totalCount} complete ({percent}%)
+                    </span>
                   </div>
-                </Link>
-              </li>
-            )
-          })}
-        </ul>
-      )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </main>
     </div>
-  )
+  );
 }

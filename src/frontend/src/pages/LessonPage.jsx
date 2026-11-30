@@ -1,209 +1,427 @@
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import './CourseList.css'
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  completeSegment,
+  findCourseAndSegment,
+  getDisplayPrefs,
+  getStudentState,
+  saveResumePosition,
+  updateDisplayPrefs
+} from '../context/studentStore';
 
-const API_BASE = 'http://localhost:8080'
+const PLAYBACK_SPEEDS = [0.8, 1, 1.25, 1.5];
 
 export default function LessonPage() {
-  const { id } = useParams()
-  const [lesson, setLesson] = useState(null)
-  const [segments, setSegments] = useState([])
-  const [currentIndex, setCurrentIndex] = useState(0)
-  const [checkIns, setCheckIns] = useState([])
-  const [selectedAnswer, setSelectedAnswer] = useState('')
-  const [checked, setChecked] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const { segmentId } = useParams();
+  const navigate = useNavigate();
 
-  // 1. Load lesson + ordered ~250-word segments
+  const { course, module, segment, segmentIndex } = useMemo(
+    () => findCourseAndSegment(segmentId),
+    [segmentId]
+  );
+
+  const [state, setState] = useState(() => getStudentState());
+  const [prefs, setPrefs] = useState(() => getDisplayPrefs());
+  const activeFormat = prefs.preferredFormat || 'Read';
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [audioProgress, setAudioProgress] = useState(0);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [transcriptFilter, setTranscriptFilter] = useState('');
+
+  const [selectedOption, setSelectedOption] = useState(null);
+  const [checked, setChecked] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const isCompleted = state.completedSegmentIds.includes(segment.id);
+  const prevSegment = segmentIndex > 0 ? module.segments[segmentIndex - 1] : null;
+  const nextSegment =
+    segmentIndex < module.segments.length - 1 ? module.segments[segmentIndex + 1] : null;
+
   useEffect(() => {
-    async function loadLesson() {
-      setLoading(true)
-      setError('')
-      try {
-        const [lessonRes, segRes] = await Promise.all([
-          fetch(`${API_BASE}/lesson/api/getLesson/${id}`),
-          fetch(`${API_BASE}/segment/api/getSegmentsByLesson/${id}`),
-        ])
+    saveResumePosition(course.id, segment.id, 0);
+    setState(getStudentState());
+    setIsPlaying(false);
+    setAudioProgress(0);
+    setTranscriptFilter('');
+    setSelectedOption(null);
+    setChecked(false);
+    setSavedNotice(false);
+  }, [course.id, segment.id]);
 
-        if (!lessonRes.ok) throw new Error('Lesson not found.')
+  const readParagraphs = useMemo(() => {
+    if (Array.isArray(segment.read)) return segment.read;
+    if (Array.isArray(segment.read?.paragraphs)) return segment.read.paragraphs;
+    if (Array.isArray(segment.paragraphs)) return segment.paragraphs;
+    if (typeof segment.read === 'string') return [segment.read];
+    return [
+      `This micro-lesson covers the core ideas of ${segment.title} in ${module.title}.`,
+      'Take your time reviewing the concepts below or switch formats whenever helpful.'
+    ];
+  }, [segment, module.title]);
 
-        const lessonData = await lessonRes.json()
-        const segData = segRes.ok ? await segRes.json() : []
-
-        setLesson(lessonData)
-        setSegments(Array.isArray(segData) ? segData : [])
-        setCurrentIndex(0)
-      } catch (err) {
-        setError(err.message || 'Could not load lesson.')
-      } finally {
-        setLoading(false)
-      }
+  const transcriptLines = useMemo(() => {
+    if (Array.isArray(segment.listen?.lines)) {
+      return segment.listen.lines.map((item) =>
+        typeof item === 'string' ? item : item.text
+      );
     }
+    if (Array.isArray(segment.transcript)) {
+      return segment.transcript.map((item) =>
+        typeof item === 'string' ? item : item.text
+      );
+    }
+    return readParagraphs;
+  }, [segment, readParagraphs]);
 
-    loadLesson()
-  }, [id])
-
-  const currentSegment = segments[currentIndex]
-
-  // 2. Load check-in questions whenever the active segment changes
   useEffect(() => {
-    if (!currentSegment) {
-      setCheckIns([])
-      return
-    }
+    if (!isPlaying || activeFormat !== 'Listen') return undefined;
 
-    setSelectedAnswer('')
-    setChecked(false)
-
-    async function loadCheckIns() {
-      try {
-        const res = await fetch(
-          `${API_BASE}/checkin/api/getCheckInsBySegment/${currentSegment.id}`
-        )
-        if (!res.ok) {
-          setCheckIns([])
-          return
+    const timer = window.setInterval(() => {
+      setAudioProgress((prev) => {
+        if (prev >= 100) {
+          setIsPlaying(false);
+          return 100;
         }
-        const data = await res.json()
-        setCheckIns(Array.isArray(data) ? data : [])
-      } catch {
-        setCheckIns([])
-      }
+        return Math.min(100, prev + 2 * playbackSpeed);
+      });
+    }, 400);
+
+    return () => window.clearInterval(timer);
+  }, [isPlaying, activeFormat, playbackSpeed]);
+
+  const activeLineIndex = Math.min(
+    transcriptLines.length - 1,
+    Math.floor((audioProgress / 100) * transcriptLines.length)
+  );
+
+  const filteredTranscript = transcriptLines
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) =>
+      line.toLowerCase().includes(transcriptFilter.toLowerCase())
+    );
+
+  const visualNodes = useMemo(() => {
+    if (Array.isArray(segment.visual?.nodes)) return segment.visual.nodes;
+    if (Array.isArray(segment.visualNodes)) return segment.visualNodes;
+    if (Array.isArray(segment.keyPoints)) {
+      return segment.keyPoints.map((point, i) => ({
+        step: `Concept ${i + 1}`,
+        detail: point
+      }));
     }
+    return [
+      { step: '1. Core Idea', detail: segment.title },
+      { step: '2. Key Takeaway', detail: readParagraphs[0] }
+    ];
+  }, [segment, readParagraphs]);
 
-    loadCheckIns()
-  }, [currentSegment])
+  const visualAltText =
+    segment.visual?.altText ||
+    segment.visualAltText ||
+    `Concept map summarizing ${segment.title} across ${visualNodes.length} structured steps.`;
 
-  if (loading) {
-    return (
-      <div className="learning-shell">
-        <p>Loading micro-lesson...</p>
-      </div>
-    )
-  }
+  const checkin = segment.checkin || segment.checkIn || null;
+  const correctIndex =
+    typeof checkin?.answerIndex === 'number'
+      ? checkin.answerIndex
+      : typeof checkin?.correctIndex === 'number'
+      ? checkin.correctIndex
+      : 0;
+  const isAnswerRight = selectedOption === correctIndex;
 
-  if (error || !lesson) {
-    return (
-      <div className="learning-shell">
-        <p role="alert" className="step-auth-alert">
-          {error || 'Lesson not found.'}
-        </p>
-        <Link to="/courses" className="step-auth-link">
-          ← Back to courses
-        </Link>
-      </div>
-    )
-  }
+  const handleFormatChange = (fmt) => {
+    const updated = updateDisplayPrefs({ preferredFormat: fmt });
+    setPrefs(updated);
+    if (fmt !== 'Listen') {
+      setIsPlaying(false);
+    }
+  };
 
-  const question = checkIns[0] || null
-  const options = question
-    ? [question.optionA, question.optionB, question.optionC, question.optionD].filter(Boolean)
-    : []
+  const handleMarkComplete = () => {
+    const nextState = completeSegment(segment.id);
+    setState(nextState);
+    setSavedNotice(true);
+  };
 
-  const isCorrect =
-    checked &&
-    question &&
-    selectedAnswer.trim().toLowerCase() === question.correctAnswer.trim().toLowerCase()
+  const moduleProgressPercent = Math.round(
+    ((segmentIndex + 1) / module.segments.length) * 100
+  );
 
   return (
-    <div className="learning-shell">
-      <Link
-        to={lesson.courseId ? `/courses/${lesson.courseId}` : '/courses'}
-        className="step-auth-link"
-      >
-        ← Back to lessons
-      </Link>
+    <div className="student-page">
+      <main id="main-content" className="student-container" tabIndex={-1}>
+        <header className="student-player-header">
+          <div className="student-player-header__top">
+            <Link
+              to={`/courses/${course.id}/modules/${module.id}`}
+              className="student-back-link"
+            >
+              ◂ Back to {module.title}
+            </Link>
 
-      <div className="learning-header">
-        <h1>{lesson.title}</h1>
-        {segments.length > 0 && (
-          <p className="step-muted-note">
-            Step {currentIndex + 1} of {segments.length}
-            {currentSegment?.wordCount ? ` • ${currentSegment.wordCount} words` : ''}
-            {currentSegment?.estimatedMinutes ? ` • ~${currentSegment.estimatedMinutes} min read` : ''}
-          </p>
-        )}
-      </div>
+            <span className="student-duration-pill">
+              Segment {segment.number} of {module.segments.length} · ~{segment.durationMin} min
+            </span>
+          </div>
 
-      {segments.length === 0 ? (
-        <div className="player-card">
-          <p>This lesson has no segments yet. Chunk the lesson text first to view cards here.</p>
-        </div>
-      ) : (
-        <>
-          <article className="player-card">
-            <p className="player-card__text">{currentSegment.text}</p>
-          </article>
+          <div
+            className="student-thin-bar"
+            role="progressbar"
+            aria-valuemin={1}
+            aria-valuemax={module.segments.length}
+            aria-valuenow={segment.number}
+            aria-label={`Segment ${segment.number} of ${module.segments.length}`}
+          >
+            <div
+              className="student-thin-bar__fill"
+              style={{ width: `${moduleProgressPercent}%` }}
+            />
+          </div>
 
-          {question && (
-            <section className="checkin-card" aria-label="Check-in question">
-              <h2>Quick Check-in</h2>
-              <p className="checkin-card__question">{question.questionText}</p>
+          <div className="student-format-bar">
+            <span className="student-format-bar__label">Format:</span>
+            <div className="student-format-chips" role="group" aria-label="Lesson format">
+              {['Read', 'Listen', 'Visual'].map((fmt) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  className={`student-chip-btn ${
+                    activeFormat === fmt ? 'student-chip-btn--active' : ''
+                  }`}
+                  aria-pressed={activeFormat === fmt}
+                  onClick={() => handleFormatChange(fmt)}
+                >
+                  {fmt}
+                </button>
+              ))}
+            </div>
+          </div>
+        </header>
 
-              <div className="checkin-options">
-                {options.map((opt) => (
+        <section className="student-player-surface" aria-label="Lesson content">
+          <div style={{ marginBottom: '1.1rem' }}>
+            <span className="student-eyebrow">Lesson · {activeFormat}</span>
+            <h2 className="student-continue-card__title" style={{ marginBottom: 0 }}>
+              {segment.title}
+            </h2>
+          </div>
+
+          {activeFormat === 'Read' && (
+            <div className="student-read-body">
+              {readParagraphs.map((paragraph, idx) => (
+                <p key={idx}>{paragraph}</p>
+              ))}
+            </div>
+          )}
+
+          {activeFormat === 'Listen' && (
+            <div className="student-listen-layout">
+              <div className="student-audio-card">
+                <div className="student-audio-controls">
                   <button
-                    key={opt}
                     type="button"
-                    onClick={() => {
-                      setSelectedAnswer(opt)
-                      setChecked(false)
-                    }}
-                    className={`checkin-option ${
-                      selectedAnswer === opt ? 'checkin-option--selected' : ''
-                    }`}
+                    className="student-primary-btn student-primary-btn--sm"
+                    onClick={() => setIsPlaying((prev) => !prev)}
                   >
-                    {opt}
+                    {isPlaying ? '❚❚ Pause' : '▶ Play audio'}
                   </button>
+
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={audioProgress}
+                    aria-label="Audio playback progress"
+                    className="student-audio-scrubber"
+                    onChange={(e) => setAudioProgress(Number(e.target.value))}
+                  />
+
+                  <div className="student-speed-group" role="group" aria-label="Playback speed">
+                    {PLAYBACK_SPEEDS.map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        className={`student-chip-btn student-chip-btn--xs ${
+                          playbackSpeed === spd ? 'student-chip-btn--active' : ''
+                        }`}
+                        aria-pressed={playbackSpeed === spd}
+                        onClick={() => setPlaybackSpeed(spd)}
+                      >
+                        {spd}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="student-captions-box" aria-live="polite">
+                  <span className="student-captions-box__tag">Live Captions</span>
+                  <p className="student-captions-box__text">
+                    {transcriptLines[activeLineIndex] || ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="student-transcript-panel">
+                <div className="student-transcript-panel__header">
+                  <strong>Transcript</strong>
+                  <input
+                    type="search"
+                    className="student-search-input student-search-input--sm"
+                    placeholder="Search transcript..."
+                    aria-label="Search transcript"
+                    value={transcriptFilter}
+                    onChange={(e) => setTranscriptFilter(e.target.value)}
+                  />
+                </div>
+
+                <div className="student-transcript-panel__lines">
+                  {filteredTranscript.map(({ line, index }) => (
+                    <p
+                      key={index}
+                      className={
+                        index === activeLineIndex ? 'student-transcript-line--active' : ''
+                      }
+                      onClick={() =>
+                        setAudioProgress(
+                          Math.round((index / Math.max(1, transcriptLines.length)) * 100)
+                        )
+                      }
+                      style={{ cursor: 'pointer' }}
+                    >
+                      {line}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeFormat === 'Visual' && (
+            <div className="student-visual-body">
+              <div className="student-visual-nodes">
+                {visualNodes.map((node, idx) => (
+                  <div key={idx} className="student-visual-node">
+                    <div className="student-visual-node__step">{node.step}</div>
+                    <div className="student-visual-node__detail">{node.detail}</div>
+                  </div>
                 ))}
               </div>
 
+              <p className="student-alt-text-box">
+                <strong>Accessible summary:</strong> {visualAltText}
+              </p>
+            </div>
+          )}
+        </section>
+
+        {checkin && (
+          <fieldset className="student-checkin-card">
+            <legend className="student-checkin-card__legend">Check-in</legend>
+            <p className="student-checkin-card__question">Q: {checkin.question}</p>
+
+            <div className="student-checkin-options">
+              {checkin.options.map((option, idx) => {
+                const selected = selectedOption === idx;
+                return (
+                  <label
+                    key={idx}
+                    className={`student-radio-option ${
+                      selected ? 'student-radio-option--selected' : ''
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`checkin-${segment.id}`}
+                      checked={selected}
+                      onChange={() => {
+                        setSelectedOption(idx);
+                        setChecked(false);
+                      }}
+                    />
+                    <span>{option}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div>
               <button
                 type="button"
-                className="step-btn-primary"
-                disabled={!selectedAnswer}
+                className="student-ghost-btn student-ghost-btn--sm"
+                disabled={selectedOption === null}
                 onClick={() => setChecked(true)}
-                style={{ marginTop: '1rem' }}
               >
-                CHECK ANSWER
+                Check answer
               </button>
+            </div>
 
-              {checked && (
-                <div
-                  role="status"
-                  className={isCorrect ? 'step-auth-status' : 'step-auth-alert'}
-                  style={{ marginTop: '1rem' }}
-                >
-                  <strong>{isCorrect ? 'Correct!' : 'Not quite.'}</strong>{' '}
-                  {!isCorrect && `Correct answer: ${question.correctAnswer}. `}
-                  {question.explanation && <span>{question.explanation}</span>}
-                </div>
-              )}
-            </section>
-          )}
+            {checked && (
+              <div
+                role="status"
+                className={`student-feedback-banner ${
+                  isAnswerRight
+                    ? 'student-feedback-banner--right'
+                    : 'student-feedback-banner--wrong'
+                }`}
+              >
+                {isAnswerRight
+                  ? checkin.explanation || 'Nice work — that is correct.'
+                  : checkin.hint ||
+                    'Not quite. Review the lesson above and try another choice.'}
+              </div>
+            )}
+          </fieldset>
+        )}
 
-          <div className="player-nav">
-            <button
-              type="button"
-              className="step-btn-secondary"
-              disabled={currentIndex === 0}
-              onClick={() => setCurrentIndex((i) => i - 1)}
-            >
-              ← PREVIOUS
-            </button>
-
-            <button
-              type="button"
-              className="step-btn-primary"
-              disabled={currentIndex === segments.length - 1}
-              onClick={() => setCurrentIndex((i) => i + 1)}
-            >
-              NEXT →
-            </button>
+        {savedNotice && (
+          <div className="student-saved-banner" role="status">
+            <span>✓ Progress saved (+10 effort points)</span>
+            <Link to={`/courses/${course.id}`} className="student-text-link">
+              Back to Course Modules ▸
+            </Link>
           </div>
-        </>
-      )}
+        )}
+
+        <footer className="student-player-footer">
+          <button
+            type="button"
+            className="student-ghost-btn"
+            disabled={!prevSegment}
+            onClick={() => prevSegment && navigate(`/lessons/${prevSegment.id}`)}
+          >
+            ◂ Previous segment
+          </button>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
+            <button
+              type="button"
+              className={isCompleted ? 'student-ghost-btn' : 'student-primary-btn'}
+              onClick={handleMarkComplete}
+            >
+              {isCompleted ? '✓ Completed' : 'Mark segment complete'}
+            </button>
+
+            {nextSegment ? (
+              <button
+                type="button"
+                className="student-primary-btn"
+                onClick={() => navigate(`/lessons/${nextSegment.id}`)}
+              >
+                Next segment ▸
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="student-primary-btn"
+                onClick={() => navigate(`/courses/${course.id}`)}
+              >
+                Finish module ▸
+              </button>
+            )}
+          </div>
+        </footer>
+      </main>
     </div>
-  )
+  );
 }

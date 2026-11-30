@@ -1,101 +1,125 @@
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import './CourseList.css'
-
-const API_BASE = 'http://localhost:8080'
+import React, { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { COURSES, getModuleProgress, getStudentState } from '../context/studentStore';
 
 export default function LessonList() {
-  const { id } = useParams()
-  const [course, setCourse] = useState(null)
-  const [lessons, setLessons] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const { courseId, moduleId } = useParams();
+  const navigate = useNavigate();
+  const [state] = useState(() => getStudentState());
 
-  useEffect(() => {
-    async function loadCourseDetails() {
-      setLoading(true)
-      setError('')
-      try {
-        const [courseRes, lessonsRes] = await Promise.all([
-          fetch(`${API_BASE}/course/api/getCourse/${id}`),
-          fetch(`${API_BASE}/lesson/api/getLessonsByCourse/${id}`),
-        ])
+  const course = COURSES.find((c) => c.id === courseId) || COURSES[0];
+  const currentModule =
+    course.modules.find((m) => m.id === moduleId) || course.modules[0];
 
-        if (!courseRes.ok) {
-          throw new Error('Course not found in the database.')
-        }
-
-        const courseData = await courseRes.json()
-        const lessonsData = lessonsRes.ok ? await lessonsRes.json() : []
-
-        setCourse(courseData)
-        setLessons(Array.isArray(lessonsData) ? lessonsData : [])
-      } catch (err) {
-        setError(err.message || 'Could not load course details.')
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    loadCourseDetails()
-  }, [id])
-
-  if (loading) {
-    return (
-      <div className="learning-shell">
-        <p>Loading course...</p>
-      </div>
-    )
-  }
-
-  if (error || !course) {
-    return (
-      <div className="learning-shell">
-        <p role="alert" className="step-auth-alert">
-          {error || 'Course not found.'}
-        </p>
-        <Link to="/courses" className="step-auth-link">
-          ← Back to courses
-        </Link>
-      </div>
-    )
-  }
+  const { completedCount, totalCount, nextSegment } = getModuleProgress(
+    currentModule,
+    state.completedSegmentIds
+  );
 
   return (
-    <div className="learning-shell">
-      <Link to="/courses" className="step-auth-link">
-        ← Back to courses
-      </Link>
+    <div className="student-page">
+      <main id="main-content" className="student-container" tabIndex={-1}>
+        <div className="student-breadcrumb-bar">
+          <Link to={`/courses/${course.id}`} className="student-back-link">
+            ◂ Back to Course Modules
+          </Link>
 
-      <div className="learning-header">
-        <h1>{course.title}</h1>
-        {course.description && <p className="step-muted-note">{course.description}</p>}
-      </div>
+            <span>{currentModule.title}</span>
 
-      <h2>Lessons</h2>
+        </div>
 
-      {lessons.length === 0 ? (
-        <p>No lessons have been added to this course yet.</p>
-      ) : (
-        <ul className="lesson-list">
-          {lessons.map((lesson, index) => (
-            <li key={lesson.id} className="lesson-item">
-              <div>
-                <span className="step-role-pill">Lesson {index + 1}</span>
-                <h3>{lesson.title}</h3>
-                <p className="step-muted-note">
-                  {lesson.sourceType || 'TEXT'}
-                  {lesson.estimatedDuration ? ` • ~${lesson.estimatedDuration} min` : ''}
-                  {lesson.status ? ` • ${lesson.status}` : ''}
-                </p>
-              </div>
-              <Link to={`/lessons/${lesson.id}`} className="step-btn-primary lesson-item__btn">
-                START LESSON
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+        <section className="student-ribbon-box" aria-label="Module segment progress">
+          <div className="student-ribbon" role="list">
+            {currentModule.segments.map((seg) => {
+              const done = state.completedSegmentIds.includes(seg.id);
+              const isNext = !done && seg.id === nextSegment?.id;
+              return (
+                <button
+                  key={seg.id}
+                  type="button"
+                  role="listitem"
+                  className={`student-ribbon__chip ${
+                    done
+                      ? 'student-ribbon__chip--done'
+                      : isNext
+                      ? 'student-ribbon__chip--current'
+                      : ''
+                  }`}
+                  aria-label={`Segment ${seg.number}: ${seg.title} (${
+                    done ? 'Completed' : isNext ? 'Up next' : 'Not started'
+                  })`}
+                  onClick={() => navigate(`/lessons/${seg.id}`)}
+                >
+                  {done ? '✓' : seg.number}
+                </button>
+              );
+            })}
+          </div>
+          <div className="student-ribbon-box__hint">
+            {completedCount} of {totalCount} segments complete
+          </div>
+        </section>
+
+        <section className="student-segment-list" aria-label="Module segments">
+          {currentModule.segments.map((seg) => {
+            const done = state.completedSegmentIds.includes(seg.id);
+            const isNext = !done && seg.id === nextSegment?.id;
+
+            return (
+              <article
+                key={seg.id}
+                className={`student-segment-row ${
+                  isNext ? 'student-segment-row--current' : ''
+                }`}
+              >
+                <div
+                  className="student-segment-row__header"
+                  onClick={() => navigate(`/lessons/${seg.id}`)}
+                >
+                  <div className="student-segment-row__left">
+                    <span
+                      className={`student-segment-badge ${
+                        done
+                          ? 'student-segment-badge--done'
+                          : isNext
+                          ? 'student-segment-badge--current'
+                          : ''
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {done ? '✓' : seg.number}
+                    </span>
+
+                    <div>
+                      <div className="student-segment-row__title">{seg.title}</div>
+                      <div className="student-segment-row__meta">
+                        ~{seg.durationMin} min · {done ? 'Completed' : isNext ? 'Up next' : 'Ready'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    className="student-segment-row__right"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      className={
+                        isNext
+                          ? 'student-primary-btn student-primary-btn--sm'
+                          : 'student-ghost-btn student-ghost-btn--sm'
+                      }
+                      onClick={() => navigate(`/lessons/${seg.id}`)}
+                    >
+                      {done ? 'Review' : isNext ? 'Resume' : 'Start'}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+      </main>
     </div>
-  )
+  );
 }

@@ -4,6 +4,7 @@ import ProtectedRoute from './components/ProtectedRoute.jsx'
 import LandingPage from './pages/LandingPage.jsx'
 import Home from './pages/Home.jsx'
 import CourseList from './pages/CourseList.jsx'
+import CourseModules from './pages/CourseModules.jsx'
 import LessonList from './pages/LessonList.jsx'
 import LessonPage from './pages/LessonPage.jsx'
 import SegmentView from './pages/SegmentView.jsx'
@@ -30,8 +31,9 @@ export default function App() {
         <Route element={<ProtectedRoute />}>
           <Route path="/dashboard" element={<Home />} />
           <Route path="/courses" element={<CourseList />} />
-          <Route path="/courses/:id" element={<LessonList />} />
-          <Route path="/lessons/:id" element={<LessonPage />} />
+          <Route path="/courses/:courseId" element={<CourseModules />} />
+          <Route path="/courses/:courseId/modules/:moduleId" element={<LessonList />} />
+          <Route path="/lessons/:segmentId" element={<LessonPage />} />
           <Route path="/segments/:id" element={<SegmentView />} />
           <Route path="/checkin/:id" element={<CheckIn />} />
           <Route path="/progress" element={<Progress />} />
