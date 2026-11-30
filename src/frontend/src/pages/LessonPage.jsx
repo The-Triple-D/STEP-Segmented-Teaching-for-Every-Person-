@@ -9,17 +9,18 @@ export default function LessonPage() {
   const [lesson, setLesson] = useState(null)
   const [segments, setSegments] = useState([])
   const [currentIndex, setCurrentIndex] = useState(0)
+  const [completed, setCompleted] = useState(false)
   const [checkIns, setCheckIns] = useState([])
   const [selectedAnswer, setSelectedAnswer] = useState('')
   const [checked, setChecked] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  // 1. Load lesson + ordered ~250-word segments
   useEffect(() => {
     async function loadLesson() {
       setLoading(true)
       setError('')
+      setCompleted(false)
       try {
         const [lessonRes, segRes] = await Promise.all([
           fetch(`${API_BASE}/lesson/api/getLesson/${id}`),
@@ -46,7 +47,6 @@ export default function LessonPage() {
 
   const currentSegment = segments[currentIndex]
 
-  // 2. Load check-in questions whenever the active segment changes
   useEffect(() => {
     if (!currentSegment) {
       setCheckIns([])
@@ -106,6 +106,23 @@ export default function LessonPage() {
     question &&
     selectedAnswer.trim().toLowerCase() === question.correctAnswer.trim().toLowerCase()
 
+  const isLastCard = currentIndex === segments.length - 1
+  const progressPercent =
+    segments.length === 0
+      ? 0
+      : completed
+        ? 100
+        : Math.round((currentIndex / segments.length) * 100)
+
+  function handleNextOrFinish() {
+    if (!isLastCard) {
+      setCurrentIndex((i) => i + 1)
+      return
+    }
+
+    setCompleted(true)
+  }
+
   return (
     <div className="learning-shell">
       <Link
@@ -119,7 +136,7 @@ export default function LessonPage() {
         <h1>{lesson.title}</h1>
         {segments.length > 0 && (
           <p className="step-muted-note">
-            Step {currentIndex + 1} of {segments.length}
+            Step {currentIndex + 1} of {segments.length} • Progress: {progressPercent}%
             {currentSegment?.wordCount ? ` • ${currentSegment.wordCount} words` : ''}
             {currentSegment?.estimatedMinutes ? ` • ~${currentSegment.estimatedMinutes} min read` : ''}
           </p>
@@ -183,12 +200,21 @@ export default function LessonPage() {
             </section>
           )}
 
+          {completed && (
+            <div role="status" className="step-auth-status" style={{ marginTop: '1rem' }}>
+              <strong>Lesson completed!</strong> Progress is now 100%.
+            </div>
+          )}
+
           <div className="player-nav">
             <button
               type="button"
               className="step-btn-secondary"
               disabled={currentIndex === 0}
-              onClick={() => setCurrentIndex((i) => i - 1)}
+              onClick={() => {
+                setCompleted(false)
+                setCurrentIndex((i) => i - 1)
+              }}
             >
               ← PREVIOUS
             </button>
@@ -196,10 +222,9 @@ export default function LessonPage() {
             <button
               type="button"
               className="step-btn-primary"
-              disabled={currentIndex === segments.length - 1}
-              onClick={() => setCurrentIndex((i) => i + 1)}
+              onClick={handleNextOrFinish}
             >
-              NEXT →
+              {isLastCard ? 'FINISH LESSON' : 'NEXT →'}
             </button>
           </div>
         </>

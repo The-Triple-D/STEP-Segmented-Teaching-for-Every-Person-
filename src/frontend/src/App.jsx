@@ -1,4 +1,5 @@
-import { Routes, Route } from 'react-router-dom'
+import { Routes, Route, Navigate } from 'react-router-dom'
+import { useAuth } from './context/useAuth.js'
 import Layout from './components/Layout.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import LandingPage from './pages/LandingPage.jsx'
@@ -17,6 +18,17 @@ import ForgotPassword from './pages/ForgotPassword.jsx'
 import ResetPassword from './pages/ResetPassword.jsx'
 import EditAccount from './pages/EditAccount.jsx'
 import NotFound from './pages/NotFound.jsx'
+
+function InstructorOnlyRoute({ children }) {
+  const { user } = useAuth() || {}
+  const isInstructor = String(user?.role || '').toLowerCase() === 'instructor'
+
+  if (!isInstructor) {
+    return <Navigate to="/dashboard" replace />
+  }
+
+  return children
+}
 
 export default function App() {
   return (
@@ -38,7 +50,14 @@ export default function App() {
           <Route path="/progress" element={<Progress />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/account" element={<EditAccount />} />
-          <Route path="/instructor/upload" element={<InstructorUpload />} />
+          <Route
+            path="/instructor/upload"
+            element={
+              <InstructorOnlyRoute>
+                <InstructorUpload />
+              </InstructorOnlyRoute>
+            }
+          />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Route>

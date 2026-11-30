@@ -14,11 +14,13 @@ export default function Home() {
         <h1>Welcome back, {user.firstName}</h1>
         <p className="center">You are signed in as {user.role}.</p>
         <p><Link className="big-link" to="/courses">Go to courses</Link></p>
-        <p>
-          <Link className="big-link" to="/instructor/upload">
-            {isInstructor ? 'Upload course / lesson' : 'Instructor course & lesson upload'}
-          </Link>
-        </p>
+        {isInstructor && (
+          <p>
+            <Link className="big-link" to="/instructor/upload">
+              Upload course / lesson
+            </Link>
+          </p>
+        )}
         <p><Link className="big-link big-link--alt" to="/account">Edit account</Link></p>
       </AuthLayout>
     )
