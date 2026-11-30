@@ -1,6 +1,7 @@
 import { Routes, Route } from 'react-router-dom'
 import Layout from './components/Layout.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
+import { useAuth } from './context/useAuth.js'
 import LandingPage from './pages/LandingPage.jsx'
 import Home from './pages/Home.jsx'
 import CourseList from './pages/CourseList.jsx'
@@ -17,6 +18,19 @@ import ForgotPassword from './pages/ForgotPassword.jsx'
 import ResetPassword from './pages/ResetPassword.jsx'
 import EditAccount from './pages/EditAccount.jsx'
 import NotFound from './pages/NotFound.jsx'
+import InstructorDashboard from './pages/InstructorDashboard.jsx'
+import InstructorCourseModules from './pages/InstructorCourseModules.jsx'
+import InstructorUpload from './pages/InstructorUpload.jsx'
+import InstructorModuleEditor from './pages/InstructorModuleEditor.jsx'
+import InstructorDropOff from './pages/InstructorDropOff.jsx'
+
+function RoleDashboard() {
+  const { user } = useAuth()
+  if (user?.role?.toUpperCase() === 'INSTRUCTOR') {
+    return <InstructorDashboard />
+  }
+  return <Home />
+}
 
 export default function App() {
   return (
@@ -29,7 +43,7 @@ export default function App() {
 
       <Route element={<Layout />}>
         <Route element={<ProtectedRoute />}>
-          <Route path="/dashboard" element={<Home />} />
+          <Route path="/dashboard" element={<RoleDashboard />} />
           <Route path="/courses" element={<CourseList />} />
           <Route path="/courses/:courseId" element={<CourseModules />} />
           <Route path="/courses/:courseId/modules/:moduleId" element={<LessonList />} />
@@ -39,6 +53,17 @@ export default function App() {
           <Route path="/progress" element={<Progress />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/account" element={<EditAccount />} />
+
+          {/* Instructor Routes (Steps 1–6) */}
+          <Route path="/instructor/dashboard" element={<InstructorDashboard />} />
+          <Route path="/instructor/courses/:courseId" element={<InstructorCourseModules />} />
+          <Route path="/instructor/courses/:courseId/upload" element={<InstructorUpload />} />
+          <Route
+            path="/instructor/courses/:courseId/modules/:moduleId/edit"
+            element={<InstructorModuleEditor />}
+          />
+          <Route path="/instructor/analytics" element={<InstructorDropOff />} />
+          <Route path="/instructor/analytics/:courseId" element={<InstructorDropOff />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Route>

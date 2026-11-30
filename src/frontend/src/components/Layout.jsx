@@ -9,33 +9,73 @@ import {
   getModuleProgress,
   getStudentState,
 } from '../context/studentStore'
+import {
+  findCourseAndModule,
+  getInstructorCourses,
+} from '../context/instructorStore'
 import '../styles/student.css'
 
 function getTopbarHeader(pathname, user) {
-  const state = getStudentState()
+  const isInstructor =
+    user?.role?.toUpperCase() === 'INSTRUCTOR' || pathname.startsWith('/instructor')
 
-  if (pathname === '/dashboard') {
-    const hasStarted =
-      Boolean(state?.resume?.segmentId) || (state?.completedSegmentIds?.length > 0)
-
-    if (!hasStarted) {
+  if (isInstructor) {
+    if (pathname === '/dashboard' || pathname === '/instructor/dashboard') {
       return {
-        title: `Welcome, ${user?.firstName || 'Student'}`,
-        subtitle: 'Pick a course below to start your first lesson at your own pace.',
+        title: 'Instructor Dashboard',
       }
     }
 
-    const { course: activeCourse } = findCourseAndSegment(state.resume.segmentId)
+    const courses = getInstructorCourses()
+
+    if (pathname.endsWith('/upload')) {
+      const courseId = pathname.split('/')[3]
+      const active = courses.find((c) => c.id === courseId) || courses[0]
+      return {
+        title: `Upload & Auto-Chunk`,
+      
+      }
+    }
+
+    if (pathname.endsWith('/edit')) {
+      const parts = pathname.split('/')
+      const courseId = parts[3]
+      const moduleId = parts[5]
+      const { course, module } = findCourseAndModule(courseId, moduleId)
+      return {
+        title: `Review & Edit: ${module?.title || 'Module'}`,
+    
+      }
+    }
+
+    if (pathname.startsWith('/instructor/courses/')) {
+      const courseId = pathname.split('/')[3]
+      const active = courses.find((c) => c.id === courseId) || courses[0]
+      return {
+        title: active?.title || 'Course Modules',
+      }
+    }
+
+    if (pathname.startsWith('/instructor/analytics')) {
+      const courseId = pathname.split('/')[3]
+      const active = courses.find((c) => c.id === courseId) || courses[0]
+      return {
+        title: `Drop-Off Dashboard`,
+      }
+    }
+  }
+
+  const state = getStudentState()
+
+  if (pathname === '/dashboard') {
     return {
-      title: `Welcome back, ${user?.firstName || 'Student'}`,
-      subtitle: activeCourse.weekGoalText,
+      title: 'Student Dashboard',
     }
   }
 
   if (pathname === '/courses') {
     return {
       title: 'My Courses',
-      subtitle: 'Choose a course to view its lessons at your own pace.',
     }
   }
 
@@ -53,13 +93,11 @@ function getTopbarHeader(pathname, user) {
       )
       return {
         title: mod.title,
-        subtitle: `${course.title} · ${completedCount} of ${totalCount} segments complete`,
       }
     }
 
     return {
       title: course.title,
-      subtitle: `${course.instructor} · Select a module to begin.`,
     }
   }
 
@@ -69,21 +107,20 @@ function getTopbarHeader(pathname, user) {
     const totalSegments = module?.segments?.length || 0
     return {
       title: module?.title || course.title,
-      subtitle: `${course.title} · Segment ${segment.number} of ${totalSegments}`,
     }
   }
 
   if (pathname === '/progress') {
     return {
       title: 'Your Learning Rhythm',
-      subtitle: 'Track your steady progress at your own pace.',
+      
     }
   }
 
   if (pathname === '/settings') {
     return {
       title: 'Accessibility Settings',
-      subtitle: 'Personalize your learning experience.',
+      
     }
   }
 
@@ -103,6 +140,9 @@ export default function Layout() {
   const { pathname } = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
+
+  const isInstructor =
+    user?.role?.toUpperCase() === 'INSTRUCTOR' || pathname.startsWith('/instructor')
 
   const headerInfo = getTopbarHeader(pathname, user)
 
@@ -143,9 +183,12 @@ export default function Layout() {
         Skip to main content
       </a>
 
-      <aside className="app-sidebar" aria-label="Student sidebar">
+      <aside className="app-sidebar" aria-label={isInstructor ? 'Instructor sidebar' : 'Student sidebar'}>
         <div className="app-sidebar__top">
-          <Link to="/dashboard" className="app-sidebar__brand">
+          <Link
+            to={isInstructor ? '/instructor/dashboard' : '/dashboard'}
+            className="app-sidebar__brand"
+          >
             <StepLogo
               compact
               style={{ width: '190px', maxWidth: '100%', height: 'auto', display: 'block' }}
@@ -153,59 +196,119 @@ export default function Layout() {
             <span className="app-sidebar__tagline">Segmented Teaching for Every Person</span>
           </Link>
 
-          <nav className="app-sidebar__nav" aria-label="Main navigation">
-            <NavLink
-              to="/dashboard"
-              className={({ isActive }) =>
-                `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
-              }
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path d="M3 10.5 12 3l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M5 9.5V20h14V9.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <span>Home</span>
-            </NavLink>
+          {isInstructor ? (
+            <nav className="app-sidebar__nav" aria-label="Instructor navigation">
+              <NavLink
+                to="/instructor/dashboard"
+                className={({ isActive }) =>
+                  `app-sidebar__link ${
+                    isActive || pathname === '/dashboard' ? 'app-sidebar__link--active' : ''
+                  }`
+                }
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M3 10.5 12 3l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M5 9.5V20h14V9.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>Dashboard</span>
+              </NavLink>
 
-            <NavLink
-              to="/courses"
-              className={({ isActive }) =>
-                `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
-              }
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13Z" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M8 7h8M8 11h8" strokeLinecap="round" />
-              </svg>
-              <span>My Courses</span>
-            </NavLink>
+              <NavLink
+                to="/instructor/courses/psych-101/upload"
+                className={() =>
+                  `app-sidebar__link ${
+                    pathname.endsWith('/upload') ? 'app-sidebar__link--active' : ''
+                  }`
+                }
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M12 16V4m0 0-4 4m4-4 4 4" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" strokeLinecap="round" />
+                </svg>
+                <span>Upload &amp; Chunk</span>
+              </NavLink>
 
-            <NavLink
-              to="/progress"
-              className={({ isActive }) =>
-                `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
-              }
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path d="M4 19h16" strokeLinecap="round" />
-                <path d="M7 15v-4M12 15V7M17 15v-6" strokeLinecap="round" />
-              </svg>
-              <span>Progress</span>
-            </NavLink>
+              <NavLink
+                  to="/instructor/analytics"
+                  className={({ isActive }) =>
+                    `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
+                  }
+                >
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path d="M4 19h16" strokeLinecap="round" />
+                    <path d="M7 15v-4M12 15V7M17 15v-6" strokeLinecap="round" />
+                  </svg>
+                  <span>Analytics</span>
+                </NavLink>
 
-            <NavLink
-              to="/settings"
-              className={({ isActive }) =>
-                `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
-              }
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <span>Settings</span>
-            </NavLink>
-          </nav>
+              <NavLink
+                to="/settings"
+                className={({ isActive }) =>
+                  `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
+                }
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>Settings</span>
+              </NavLink>
+            </nav>
+          ) : (
+            <nav className="app-sidebar__nav" aria-label="Main navigation">
+              <NavLink
+                to="/dashboard"
+                className={({ isActive }) =>
+                  `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
+                }
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M3 10.5 12 3l9 7.5" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M5 9.5V20h14V9.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>Home</span>
+              </NavLink>
+
+              <NavLink
+                to="/courses"
+                className={({ isActive }) =>
+                  `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
+                }
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13Z" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M8 7h8M8 11h8" strokeLinecap="round" />
+                </svg>
+                <span>My Courses</span>
+              </NavLink>
+
+              <NavLink
+                to="/progress"
+                className={({ isActive }) =>
+                  `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
+                }
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M4 19h16" strokeLinecap="round" />
+                  <path d="M7 15v-4M12 15V7M17 15v-6" strokeLinecap="round" />
+                </svg>
+                <span>Progress</span>
+              </NavLink>
+
+              <NavLink
+                to="/settings"
+                className={({ isActive }) =>
+                  `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
+                }
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>Settings</span>
+              </NavLink>
+            </nav>
+          )}
         </div>
 
         <div className="app-sidebar__footer">

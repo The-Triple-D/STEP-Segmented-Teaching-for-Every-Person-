@@ -1,7 +1,7 @@
 :root {
   --star: #ffc21f;
-  --font-display: "Bebas Neue", Impact, "Arial Narrow", sans-serif;
-  --font-body: "Atkinson Hyperlegible", system-ui, "Segoe UI", sans-serif;
+  --font-display: "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  --font-body: "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   --heading-transform: uppercase;
   --text-scale: 1;
   --line-spacing: 1.5;
@@ -86,7 +86,16 @@ body {
   background-attachment: fixed;
   color: var(--page-text);
   line-height: var(--line-spacing);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   transition: background 0.3s ease, color 0.3s ease;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 :focus-visible {
@@ -231,7 +240,7 @@ body,
   background: var(--page-bg) !important;
   background-image: none !important;
   color: var(--page-text);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-body);
 }
 
 .player-card,
