@@ -11,13 +11,59 @@ const LESSON_API = 'http://localhost:8080/lesson/api';
 const SEGMENT_API = 'http://localhost:8080/segment/api';
 const CHECKIN_API = 'http://localhost:8080/checkin/api';
 
+const MIN_MEANINGFUL_WORDS = 8;
+
+function cleanTranscriptInput(rawText) {
+  const input = String(rawText || '').replace(/\r\n/g, '\n');
+  if (!input.trim()) return '';
+
+  const lines = input.split('\n');
+  const cleanedLines = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+
+    if (!line) {
+      cleanedLines.push('');
+      continue;
+    }
+
+    if (/^WEBVTT\b/i.test(line)) {
+      continue;
+    }
+
+    if (/^\d+$/.test(line) && lines[i + 1] && /\d{2}:\d{2}:\d{2}[.,]\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}[.,]\d{3}/.test(lines[i + 1])) {
+      continue;
+    }
+
+    if (/\d{1,2}:\d{2}:\d{2}[.,]\d{3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[.,]\d{3}/.test(line)) {
+      continue;
+    }
+
+    let normalized = line.replace(/^#{1,6}\s+/, '');
+    normalized = normalized.replace(/^Notes:\s*/i, '');
+    normalized = normalized.replace(/\b\d{1,2}:\d{2}(?::\d{2})?\s*-\s*(?:\d{1,2}:\d{2}(?::\d{2})?)?\b/g, ' ');
+    normalized = normalized.replace(/\s+/g, ' ').trim();
+
+    if (normalized) {
+      cleanedLines.push(normalized);
+    }
+  }
+
+  return cleanedLines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function countWords(text) {
   const trimmed = String(text || '').trim();
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
 function estimateMinutes(wordCount) {
-  return Math.max(1, Math.ceil((wordCount || 0) / 150));
+  if (!wordCount || wordCount <= 0) return 0;
+  return Math.max(1, Math.ceil(wordCount / 150));
 }
 
 function splitSentencesClient(text) {
@@ -29,27 +75,61 @@ function splitSentencesClient(text) {
   return (tokens || []).map((s) => s.trim()).filter(Boolean);
 }
 
+function buildCleanRecap(text, fallbackIndex = 0) {
+  const sentences = splitSentencesClient(text);
+  const candidate = sentences.find((s) => countWords(s) >= 4) || sentences[0] || text;
+  const cleaned = String(candidate || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned || countWords(cleaned) < 2) {
+    return `Segment ${fallbackIndex + 1} overview`;
+  }
+  if (cleaned.length <= 110) {
+    return cleaned;
+  }
+  return `${cleaned.slice(0, 107).trim()}...`;
+}
+
 function fallbackChunkText(rawText, targetWords = 250, breakMode = 'sentence') {
-  const trimmed = String(rawText || '').trim();
-  if (!trimmed) return [];
+  const cleanedInput = cleanTranscriptInput(rawText);
+  if (!cleanedInput) return [];
 
   if (breakMode === 'paragraph') {
-    return trimmed
+    return cleanedInput
       .split(/\n\s*\n+/)
       .map((p) => p.replace(/\s+/g, ' ').trim())
       .filter(Boolean)
-      .map((text) => ({
-        recap: splitSentencesClient(text)[0] || text.slice(0, 120),
-        text,
-        wordCount: countWords(text),
-        estimatedMinutes: estimateMinutes(countWords(text)),
-        startTime: null,
-        endTime: null,
-      }));
+      .map((text, idx) => {
+        const wc = countWords(text);
+        return {
+          recap: buildCleanRecap(text, idx),
+          text,
+          wordCount: wc,
+          estimatedMinutes: estimateMinutes(wc),
+          startTime: null,
+          endTime: null,
+        };
+      });
   }
 
-  const sentences = splitSentencesClient(trimmed);
-  if (sentences.length === 0) return [];
+  const sentences = splitSentencesClient(cleanedInput);
+  if (sentences.length === 0) {
+    const single = cleanedInput.replace(/\s+/g, ' ').trim();
+    const wc = countWords(single);
+    return wc
+      ? [
+          {
+            recap: buildCleanRecap(single, 0),
+            text: single,
+            wordCount: wc,
+            estimatedMinutes: estimateMinutes(wc),
+            startTime: null,
+            endTime: null,
+          },
+        ]
+      : [];
+  }
 
   const chunks = [];
   let current = [];
@@ -58,12 +138,13 @@ function fallbackChunkText(rawText, targetWords = 250, breakMode = 'sentence') {
   for (const s of sentences) {
     const w = countWords(s);
     if (currentWords > 0 && currentWords + w > targetWords) {
-      const full = current.join(' ');
+      const full = current.join(' ').trim();
+      const wc = countWords(full);
       chunks.push({
-        recap: current[0],
+        recap: buildCleanRecap(full, chunks.length),
         text: full,
-        wordCount: countWords(full),
-        estimatedMinutes: estimateMinutes(countWords(full)),
+        wordCount: wc,
+        estimatedMinutes: estimateMinutes(wc),
         startTime: null,
         endTime: null,
       });
@@ -76,18 +157,78 @@ function fallbackChunkText(rawText, targetWords = 250, breakMode = 'sentence') {
   }
 
   if (current.length > 0) {
-    const full = current.join(' ');
+    const full = current.join(' ').trim();
+    const wc = countWords(full);
     chunks.push({
-      recap: current[0],
+      recap: buildCleanRecap(full, chunks.length),
       text: full,
-      wordCount: countWords(full),
-      estimatedMinutes: estimateMinutes(countWords(full)),
+      wordCount: wc,
+      estimatedMinutes: estimateMinutes(wc),
       startTime: null,
       endTime: null,
     });
   }
 
   return chunks;
+}
+
+function snapSegmentsToSentenceBoundaries(rawSegments, targetWords = 250) {
+  if (!Array.isArray(rawSegments) || rawSegments.length === 0) return [];
+
+  const isCompleteSentenceEnd = (txt) => /[.!?]["')\]]*\s*$/.test(String(txt || '').trim());
+
+  const snapped = [];
+  let carryOver = '';
+
+  for (let i = 0; i < rawSegments.length; i += 1) {
+    const seg = rawSegments[i];
+    let text = cleanTranscriptInput(`${carryOver} ${seg.text || ''}`);
+    carryOver = '';
+
+    if (!text) continue;
+
+    if (i < rawSegments.length - 1 && !isCompleteSentenceEnd(text)) {
+      const sentences = splitSentencesClient(text);
+      if (sentences.length > 1) {
+        const lastSent = sentences[sentences.length - 1];
+        if (!isCompleteSentenceEnd(lastSent)) {
+          carryOver = lastSent;
+          text = sentences.slice(0, -1).join(' ').trim();
+        }
+      }
+    }
+
+    if (text) {
+      const wc = countWords(text);
+      snapped.push({
+        ...seg,
+        text,
+        wordCount: wc,
+        estimatedMinutes: estimateMinutes(wc),
+      });
+    }
+  }
+
+  const needsRebalance = snapped.some((s) => s.wordCount > targetWords * 1.45);
+  if (needsRebalance) {
+    const combined = snapped.map((s) => s.text).join(' ');
+    return fallbackChunkText(combined, targetWords, 'sentence');
+  }
+
+  return snapped;
+}
+
+function getInputQualityWarning(rawText, segmentsList) {
+  const cleaned = cleanTranscriptInput(rawText);
+  const totalW = countWords(cleaned);
+  if (!cleaned || totalW === 0) return '';
+  if (totalW < MIN_MEANINGFUL_WORDS) {
+    return `Input is very short (${totalW} words). Add a full lecture transcript or notes so segments have meaningful study content.`;
+  }
+  if (segmentsList.length > 0 && !/[.!?]/.test(cleaned)) {
+    return 'No sentence-ending punctuation (. ! ?) detected; chunks were grouped by length rather than sentence boundaries.';
+  }
+  return '';
 }
 
 export default function InstructorUpload() {
@@ -165,8 +306,8 @@ export default function InstructorUpload() {
     setCheckIns((prev) => {
       const updated = { ...prev };
       nextSegments.forEach((seg, idx) => {
+        const summary = seg.recap || buildCleanRecap(seg.text, idx);
         if (!updated[seg.id]) {
-          const summary = seg.recap || `Segment ${idx + 1}`;
           updated[seg.id] = {
             questionText: `Which statement best summarizes Segment ${idx + 1}?`,
             optionA: summary,
@@ -193,7 +334,9 @@ export default function InstructorUpload() {
     setEditingIndex(null);
     setSplittingIndex(null);
 
-    if (!file && !String(text || '').trim()) {
+    const cleanedText = cleanTranscriptInput(text);
+
+    if (!file && !cleanedText) {
       setSegments([]);
       return;
     }
@@ -205,8 +348,8 @@ export default function InstructorUpload() {
       if (file) {
         const formData = new FormData();
         formData.append('file', file);
-        if (String(text || '').trim()) {
-          formData.append('transcript', text.trim());
+        if (cleanedText) {
+          formData.append('transcript', cleanedText);
         }
         formData.append('wordsPerChunk', String(words));
 
@@ -220,42 +363,67 @@ export default function InstructorUpload() {
         }
         const data = await res.json();
         setSourceType(data.sourceType || 'PDF');
-        if (data.extractedText) {
-          setLectureText(data.extractedText);
+
+        const cleanedExtracted = cleanTranscriptInput(data.extractedText || cleanedText);
+        if (cleanedExtracted) {
+          setLectureText(cleanedExtracted);
         }
+
         rawChunkList =
-          mode === 'paragraph' && data.extractedText
-            ? fallbackChunkText(data.extractedText, words, 'paragraph')
-            : data.segments || [];
+          mode === 'paragraph' && cleanedExtracted
+            ? fallbackChunkText(cleanedExtracted, words, 'paragraph')
+            : snapSegmentsToSentenceBoundaries(
+                (data.segments || []).map((seg) => ({
+                  ...seg,
+                  text: cleanTranscriptInput(seg.text),
+                })),
+                words
+              );
       } else {
         const res =
           mode === 'sentence'
             ? await fetch(`${SEGMENT_API}/previewTextChunks`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text: text.trim(), wordsPerChunk: words }),
+                body: JSON.stringify({ text: cleanedText, wordsPerChunk: words }),
               })
             : null;
 
-        rawChunkList =
-          res && res.ok ? await res.json() : fallbackChunkText(text, words, mode);
+        if (res && res.ok) {
+          const apiList = await res.json();
+          rawChunkList = snapSegmentsToSentenceBoundaries(
+            (Array.isArray(apiList) ? apiList : []).map((seg) => ({
+              ...seg,
+              text: cleanTranscriptInput(seg.text),
+            })),
+            words
+          );
+        } else {
+          rawChunkList = fallbackChunkText(cleanedText, words, mode);
+        }
       }
 
-      const normalized = (Array.isArray(rawChunkList) ? rawChunkList : []).map((s, idx) => ({
-        id: `seg-${idx + 1}-${Date.now()}`,
-        recap: s.recap || '',
-        text: s.text || '',
-        wordCount: s.wordCount || countWords(s.text),
-        estimatedMinutes: s.estimatedMinutes || estimateMinutes(countWords(s.text)),
-        startTime: s.startTime ?? null,
-        endTime: s.endTime ?? null,
-      }));
+      const normalized = (Array.isArray(rawChunkList) ? rawChunkList : [])
+        .filter((s) => countWords(s.text) > 0)
+        .map((s, idx) => {
+          const cleanSegText = cleanTranscriptInput(s.text);
+          const wc = countWords(cleanSegText);
+          return {
+            id: `seg-${idx + 1}-${Date.now()}`,
+            recap: buildCleanRecap(cleanSegText, idx),
+            text: cleanSegText,
+            wordCount: wc,
+            estimatedMinutes: estimateMinutes(wc),
+            startTime: s.startTime ?? null,
+            endTime: s.endTime ?? null,
+          };
+        });
 
       setSegments(normalized);
       seedDraftCheckIns(normalized, draftCheckIns);
     } catch (err) {
-      if (!file && String(text || '').trim()) {
-        const fallback = fallbackChunkText(text, words, mode).map((s, idx) => ({
+      if (!file && cleanedText) {
+        const fallback = fallbackChunkText(cleanedText, words, mode).map((s, idx) => ({
           id: `seg-${idx + 1}-${Date.now()}`,
           ...s,
         }));
@@ -271,6 +439,7 @@ export default function InstructorUpload() {
 
   async function processSelectedFile(file) {
     if (!file) return;
+    setError('');
     setUploadedFile(file);
     setFileName(file.name);
 
@@ -290,7 +459,7 @@ export default function InstructorUpload() {
       file.type.startsWith('video/') ||
       ['.mp4', '.webm', '.mov', '.mkv', '.avi'].some((ext) => lower.endsWith(ext))
     ) {
-      if (!lectureText.trim()) {
+      if (!cleanTranscriptInput(lectureText)) {
         setError(
           'Video selected. Paste the video transcript in the box below or upload a .vtt/.srt file to auto-split into segments.'
         );
@@ -320,11 +489,13 @@ export default function InstructorUpload() {
   function handleTextChange(e) {
     const nextText = e.target.value;
     setLectureText(nextText);
-    if (!nextText.trim()) {
+    setError('');
+    const cleaned = cleanTranscriptInput(nextText);
+    if (!cleaned) {
       setSegments([]);
       return;
     }
-    const preview = fallbackChunkText(nextText, targetWords, breakMode).map((s, idx) => ({
+    const preview = fallbackChunkText(cleaned, targetWords, breakMode).map((s, idx) => ({
       id: `seg-${idx + 1}-${Date.now()}`,
       ...s,
     }));
@@ -336,12 +507,13 @@ export default function InstructorUpload() {
     if (index <= 0 || index >= segments.length) return;
     const prev = segments[index - 1];
     const curr = segments[index];
-    const mergedText = `${prev.text} ${curr.text}`.trim();
+    const mergedText = `${prev.text} ${curr.text}`.replace(/\s+/g, ' ').trim();
     const wc = countWords(mergedText);
 
     const next = [...segments];
     next.splice(index - 1, 2, {
       ...prev,
+      recap: buildCleanRecap(mergedText, index - 1),
       text: mergedText,
       wordCount: wc,
       estimatedMinutes: estimateMinutes(wc),
@@ -370,7 +542,7 @@ export default function InstructorUpload() {
       {
         ...target,
         id: `${target.id}-a`,
-        recap: sentences[0],
+        recap: buildCleanRecap(firstText, segIndex),
         text: firstText,
         wordCount: w1,
         estimatedMinutes: estimateMinutes(w1),
@@ -378,7 +550,7 @@ export default function InstructorUpload() {
       {
         ...target,
         id: `${target.id}-b`,
-        recap: sentences[sentenceBoundaryIndex],
+        recap: buildCleanRecap(secondText, segIndex + 1),
         text: secondText,
         wordCount: w2,
         estimatedMinutes: estimateMinutes(w2),
@@ -397,6 +569,7 @@ export default function InstructorUpload() {
           const wc = countWords(value);
           updated.wordCount = wc;
           updated.estimatedMinutes = estimateMinutes(wc);
+          updated.recap = buildCleanRecap(value, idx);
         }
         return updated;
       })
@@ -429,13 +602,19 @@ export default function InstructorUpload() {
     if (!lessonTitle.trim()) {
       return setError('Please enter a Lesson Title.');
     }
-    if (segments.length === 0) {
-      return setError('Please upload a file or paste lecture text to generate segments first.');
+    const validSegments = segments.filter((s) => countWords(s.text) > 0);
+    if (validSegments.length === 0) {
+      return setError('Please upload a file or paste valid lecture text to generate segments first.');
+    }
+    if (countWords(cleanTranscriptInput(lectureText)) < MIN_MEANINGFUL_WORDS) {
+      return setError(
+        `Please provide at least ${MIN_MEANINGFUL_WORDS} words of lecture content before saving segments.`
+      );
     }
 
     setSubmitting(true);
     try {
-      const totalMinutes = segments.reduce(
+      const totalMinutes = validSegments.reduce(
         (sum, s) => sum + (s.estimatedMinutes || estimateMinutes(s.wordCount)),
         0
       );
@@ -457,17 +636,18 @@ export default function InstructorUpload() {
       if (!lessonRes.ok) throw new Error('Failed to create lesson.');
       const createdLesson = await lessonRes.json();
 
-      const draftsPayload = segments.map((s, idx) => ({
-        orderIndex: idx + 1,
-        text:
-          s.recap && !s.text.startsWith(s.recap)
-            ? `${s.recap}\n\n${s.text}`
-            : s.text,
-        wordCount: s.wordCount || countWords(s.text),
-        estimatedMinutes: s.estimatedMinutes || estimateMinutes(s.wordCount),
-        startTime: s.startTime ?? null,
-        endTime: s.endTime ?? null,
-      }));
+      const draftsPayload = validSegments.map((s, idx) => {
+        const cleanBody = cleanTranscriptInput(s.text);
+        const wc = countWords(cleanBody);
+        return {
+          orderIndex: idx + 1,
+          text: cleanBody,
+          wordCount: wc,
+          estimatedMinutes: estimateMinutes(wc),
+          startTime: s.startTime ?? null,
+          endTime: s.endTime ?? null,
+        };
+      });
 
       const saveRes = await fetch(
         `${SEGMENT_API}/saveReviewedSegments/${encodeURIComponent(createdLesson.id)}`,
@@ -476,7 +656,7 @@ export default function InstructorUpload() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             segments: draftsPayload,
-            fullText: lectureText.trim(),
+            fullText: cleanTranscriptInput(lectureText),
             publish: false,
           }),
         }
@@ -484,8 +664,8 @@ export default function InstructorUpload() {
       if (!saveRes.ok) throw new Error('Failed to save suggested segments.');
       const savedSegments = await saveRes.json();
 
-      for (let i = 0; i < segments.length; i += 1) {
-        const draftSeg = segments[i];
+      for (let i = 0; i < validSegments.length; i += 1) {
+        const draftSeg = validSegments[i];
         const savedSeg = savedSegments[i];
         const ci = checkIns[draftSeg.id];
         if (savedSeg?.id && ci?.questionText?.trim() && ci?.optionA?.trim() && ci?.optionB?.trim()) {
@@ -523,8 +703,10 @@ export default function InstructorUpload() {
 
   const backCourseId =
     selectedCourseId || (routeCourseId && routeCourseId !== 'default' ? routeCourseId : '');
+  const cleanedWordCount = countWords(cleanTranscriptInput(lectureText));
   const totalWords = segments.reduce((sum, s) => sum + (s.wordCount || 0), 0);
-  const totalMinutes = segments.reduce((sum, s) => sum + (s.estimatedMinutes || 1), 0);
+  const totalMinutes = segments.reduce((sum, s) => sum + (s.estimatedMinutes || 0), 0);
+  const qualityWarning = getInputQualityWarning(lectureText, segments);
 
   return (
     <div className="student-page">
@@ -645,7 +827,7 @@ export default function InstructorUpload() {
 
             <div className="inst-field" style={{ marginTop: '1.1rem' }}>
               <label htmlFor="lecture-text-input" className="inst-label">
-                Lecture Text / Transcript ({countWords(lectureText)} words) *
+                Lecture Text / Transcript ({cleanedWordCount} words) *
               </label>
               <textarea
                 id="lecture-text-input"
@@ -656,6 +838,12 @@ export default function InstructorUpload() {
                 placeholder="Paste lecture transcript or PDF notes here to auto-split into ~250-word segments..."
               />
             </div>
+
+            {qualityWarning && (
+              <div role="status" className="student-feedback-banner" style={{ marginBottom: '0.9rem' }}>
+                {qualityWarning}
+              </div>
+            )}
 
             <div className="inst-parsing-card">
               <div className="inst-parsing-card__title">Parsing Rules</div>
@@ -672,7 +860,7 @@ export default function InstructorUpload() {
                     onChange={(e) => {
                       const nextWords = Number(e.target.value);
                       setTargetWords(nextWords);
-                      if (uploadedFile || lectureText.trim()) {
+                      if (uploadedFile || cleanTranscriptInput(lectureText)) {
                         runChunkPreview({ words: nextWords });
                       }
                     }}
@@ -694,7 +882,7 @@ export default function InstructorUpload() {
                     onChange={(e) => {
                       const nextMode = e.target.value;
                       setBreakMode(nextMode);
-                      if (uploadedFile || lectureText.trim()) {
+                      if (uploadedFile || cleanTranscriptInput(lectureText)) {
                         runChunkPreview({ mode: nextMode });
                       }
                     }}
@@ -744,7 +932,7 @@ export default function InstructorUpload() {
                 Suggested Segments &amp; Break Points ({segments.length})
               </h2>
               <span className="student-step-counter">
-                {totalWords} words · ~{totalMinutes} min total
+                {totalWords} words · ~{Math.max(1, totalMinutes)} min total
               </span>
             </div>
 
@@ -761,7 +949,7 @@ export default function InstructorUpload() {
                       <div className="inst-seg-preview-meta">
                         <span className="inst-seg-preview-badge">Segment {idx + 1}</span>
                         <span className="student-step-counter">
-                          {seg.wordCount} words · ~{seg.estimatedMinutes} min
+                          {seg.wordCount} words · ~{seg.estimatedMinutes || 1} min
                         </span>
                         {seg.startTime != null && seg.endTime != null && (
                           <span className="student-step-counter">
