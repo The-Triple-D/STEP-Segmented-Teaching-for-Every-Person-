@@ -21,7 +21,7 @@ export default function Login() {
     setError('')
     const result = await login(identifier, password, role, remember)
     if (!result.ok) return setError(result.error)
-    navigate(location.state?.from || '/courses', { replace: true })
+    navigate(location.state?.from || '/dashboard', { replace: true })
   }
 
   if (role !== 'student' && role !== 'instructor') {

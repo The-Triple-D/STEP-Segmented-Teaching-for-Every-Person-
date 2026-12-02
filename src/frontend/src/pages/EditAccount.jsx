@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import AuthLayout from '../components/AuthLayout.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 export default function EditAccount() {
@@ -20,11 +19,17 @@ export default function EditAccount() {
 
   if (!user) {
     return (
-      <AuthLayout intro={false}>
-        <h1>Edit account</h1>
-        <p role="alert">You must be signed in to edit your account.</p>
-        <p><Link to="/">Go to login</Link></p>
-      </AuthLayout>
+      <main id="main-content" className="student-container" tabIndex={-1}>
+        <section className="student-account-card">
+          <h1 className="student-h1">Edit account</h1>
+          <p role="alert" className="step-auth-alert">
+            You must be signed in to edit your account.
+          </p>
+          <Link to="/" className="student-text-link">
+            Go to login
+          </Link>
+        </section>
+      </main>
     )
   }
 
@@ -74,41 +79,50 @@ export default function EditAccount() {
   }
 
   return (
-    <AuthLayout intro={false}>
-      <h1>Edit account</h1>
-      <p>
-        Role: <strong>{user.role ? user.role.toUpperCase() : 'USER'}</strong>
-      </p>
+    <main id="main-content" className="student-container" tabIndex={-1}>
+      <div className="student-breadcrumb-bar">
+        <Link to="/dashboard" className="student-back-link">
+          ◀ Back to Home
+        </Link>
+      </div>
 
-      {error && <p role="alert">{error}</p>}
-      {message && <p role="status">{message}</p>}
+      <section className="student-account-card">
+        {error && (
+          <p role="alert" className="step-auth-alert">
+            {error}
+          </p>
+        )}
+        {message && (
+          <p role="status" className="step-auth-status">
+            {message}
+          </p>
+        )}
 
-      <form onSubmit={submit}>
-        <p>
-          <label>
-            First name
-            <input
-              name="firstName"
-              value={form.firstName}
-              onChange={update}
-              required
-            />
-          </label>
-        </p>
-        <p>
-          <label>
-            Last name
-            <input
-              name="lastName"
-              value={form.lastName}
-              onChange={update}
-              required
-            />
-          </label>
-        </p>
-        <p>
-          <label>
-            University email
+        <form onSubmit={submit} className="student-account-form">
+          <div className="step-field-row">
+            <label className="step-field">
+              <span>First name</span>
+              <input
+                name="firstName"
+                value={form.firstName}
+                onChange={update}
+                required
+              />
+            </label>
+
+            <label className="step-field">
+              <span>Last name</span>
+              <input
+                name="lastName"
+                value={form.lastName}
+                onChange={update}
+                required
+              />
+            </label>
+          </div>
+
+          <label className="step-field">
+            <span>University email</span>
             <input
               name="email"
               type="email"
@@ -117,10 +131,9 @@ export default function EditAccount() {
               required
             />
           </label>
-        </p>
-        <p>
-          <label>
-            School / Employee ID
+
+          <label className="step-field">
+            <span>School / Employee ID</span>
             <input
               name="schoolId"
               type="text"
@@ -129,12 +142,12 @@ export default function EditAccount() {
               placeholder="e.g. 24-1234-567"
             />
           </label>
-        </p>
 
-        <h2>Change password (optional)</h2>
-        <p>
-          <label>
-            Current password
+          <hr className="student-account-divider" />
+          <h2 className="student-h2">Change password (optional)</h2>
+
+          <label className="step-field">
+            <span>Current password</span>
             <input
               name="currentPassword"
               type="password"
@@ -143,40 +156,38 @@ export default function EditAccount() {
               autoComplete="current-password"
             />
           </label>
-        </p>
-        <p>
-          <label>
-            New password
-            <input
-              name="newPassword"
-              type="password"
-              value={form.newPassword}
-              onChange={update}
-              autoComplete="new-password"
-            />
-          </label>
-        </p>
-        <p>
-          <label>
-            Confirm new password
-            <input
-              name="confirmPassword"
-              type="password"
-              value={form.confirmPassword}
-              onChange={update}
-              autoComplete="new-password"
-            />
-          </label>
-        </p>
 
-        <button type="submit" disabled={submitting}>
-          {submitting ? 'Saving...' : 'Save changes'}
-        </button>
-      </form>
+          <div className="step-field-row">
+            <label className="step-field">
+              <span>New password</span>
+              <input
+                name="newPassword"
+                type="password"
+                value={form.newPassword}
+                onChange={update}
+                autoComplete="new-password"
+              />
+            </label>
 
-      <p>
-        <Link to="/home">Back to home</Link>
-      </p>
-    </AuthLayout>
+            <label className="step-field">
+              <span>Confirm new password</span>
+              <input
+                name="confirmPassword"
+                type="password"
+                value={form.confirmPassword}
+                onChange={update}
+                autoComplete="new-password"
+              />
+            </label>
+          </div>
+
+          <div className="student-account-actions">
+            <button type="submit" className="student-primary-btn" disabled={submitting}>
+              {submitting ? 'Saving...' : 'Save changes'}
+            </button>
+          </div>
+        </form>
+      </section>
+    </main>
   )
 }
