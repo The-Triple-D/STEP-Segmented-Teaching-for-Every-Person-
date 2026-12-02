@@ -1,482 +1,889 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
-import {
-  buildStudyCards,
-  countWords,
-  publishLessonToBackend,
-} from '../context/instructorApi.js';
 import {
   getInstructorCourses,
   syncInstructorCoursesFromBackend,
-} from '../context/instructorStore';
+} from '../context/instructorStore.js';
 import '../styles/instructor.css';
 
+const LESSON_API = 'http://localhost:8080/lesson/api';
+const SEGMENT_API = 'http://localhost:8080/segment/api';
+const CHECKIN_API = 'http://localhost:8080/checkin/api';
+
+function countWords(text) {
+  const trimmed = String(text || '').trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
+function estimateMinutes(wordCount) {
+  return Math.max(1, Math.ceil((wordCount || 0) / 150));
+}
+
+function splitSentencesClient(text) {
+  const tokens = String(text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .match(/[^.!?]+(?:[.!?]+|$)/g);
+  return (tokens || []).map((s) => s.trim()).filter(Boolean);
+}
+
+function fallbackChunkText(rawText, targetWords = 250, breakMode = 'sentence') {
+  const trimmed = String(rawText || '').trim();
+  if (!trimmed) return [];
+
+  if (breakMode === 'paragraph') {
+    return trimmed
+      .split(/\n\s*\n+/)
+      .map((p) => p.replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .map((text) => ({
+        recap: splitSentencesClient(text)[0] || text.slice(0, 120),
+        text,
+        wordCount: countWords(text),
+        estimatedMinutes: estimateMinutes(countWords(text)),
+        startTime: null,
+        endTime: null,
+      }));
+  }
+
+  const sentences = splitSentencesClient(trimmed);
+  if (sentences.length === 0) return [];
+
+  const chunks = [];
+  let current = [];
+  let currentWords = 0;
+
+  for (const s of sentences) {
+    const w = countWords(s);
+    if (currentWords > 0 && currentWords + w > targetWords) {
+      const full = current.join(' ');
+      chunks.push({
+        recap: current[0],
+        text: full,
+        wordCount: countWords(full),
+        estimatedMinutes: estimateMinutes(countWords(full)),
+        startTime: null,
+        endTime: null,
+      });
+      current = [s];
+      currentWords = w;
+    } else {
+      current.push(s);
+      currentWords += w;
+    }
+  }
+
+  if (current.length > 0) {
+    const full = current.join(' ');
+    chunks.push({
+      recap: current[0],
+      text: full,
+      wordCount: countWords(full),
+      estimatedMinutes: estimateMinutes(countWords(full)),
+      startTime: null,
+      endTime: null,
+    });
+  }
+
+  return chunks;
+}
+
 export default function InstructorUpload() {
-  const { courseId } = useParams();
-  const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user } = useAuth() || {};
+  const { courseId: routeCourseId } = useParams();
   const fileInputRef = useRef(null);
 
-  const [courses, setCourses] = useState(() => getInstructorCourses());
-  const [selectedCourseId, setSelectedCourseId] = useState(
-    courseId && courseId !== 'new' ? courseId : ''
-  );
+  const cachedCourses = getInstructorCourses();
+  const initialCourseId =
+    routeCourseId && routeCourseId !== 'default'
+      ? routeCourseId
+      : cachedCourses[0]?.id || '';
+
+  const [courseList, setCourseList] = useState(cachedCourses);
+  const [loadingCourses, setLoadingCourses] = useState(cachedCourses.length === 0);
+  const [selectedCourseId, setSelectedCourseId] = useState(initialCourseId);
 
   const [lessonTitle, setLessonTitle] = useState('');
+  const [sourceType, setSourceType] = useState('PDF');
+  const [uploadedFile, setUploadedFile] = useState(null);
+  const [fileName, setFileName] = useState('');
   const [lectureText, setLectureText] = useState('');
-  const [targetLength, setTargetLength] = useState('250');
-  const [breakPoints, setBreakPoints] = useState('sentence');
-  const [autoGenerateQuestions, setAutoGenerateQuestions] = useState(true);
-  const [selectedFileName, setSelectedFileName] = useState('');
 
-  const [mergedIntoPrev, setMergedIntoPrev] = useState({});
-  const [recapOverrides, setRecapOverrides] = useState({});
-  const [editingRecapId, setEditingRecapId] = useState(null);
-  const [teacherPrompts, setTeacherPrompts] = useState({});
+  const [targetWords, setTargetWords] = useState(250);
+  const [breakMode, setBreakMode] = useState('sentence');
+  const [autoDraftCheckIns, setAutoDraftCheckIns] = useState(true);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const [segments, setSegments] = useState([]);
+  const [extracting, setExtracting] = useState(false);
+  const [editingIndex, setEditingIndex] = useState(null);
+  const [splittingIndex, setSplittingIndex] = useState(null);
+  const [checkIns, setCheckIns] = useState({});
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [createdResult, setCreatedResult] = useState(null);
+  const [published, setPublished] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
     syncInstructorCoursesFromBackend(user?.id, controller.signal)
-      .then((loaded) => {
+      .then((list) => {
         if (controller.signal.aborted) return;
-        setCourses(loaded);
-        if (loaded.length > 0) {
-          setSelectedCourseId((prev) =>
-            prev && loaded.some((c) => c.id === prev) ? prev : loaded[0].id
-          );
+        setCourseList(list);
+        if (list.length > 0) {
+          setSelectedCourseId((prev) => {
+            if (prev && list.some((c) => String(c.id) === String(prev))) {
+              return prev;
+            }
+            if (
+              routeCourseId &&
+              routeCourseId !== 'default' &&
+              list.some((c) => String(c.id) === String(routeCourseId))
+            ) {
+              return String(routeCourseId);
+            }
+            return String(list[0].id);
+          });
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setError(err.message || 'Could not load assigned courses from the server.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingCourses(false);
+      });
 
     return () => controller.abort();
-  }, [user?.id]);
+  }, [user?.id, routeCourseId]);
 
-  const cards = useMemo(() => {
-    const rawCards = buildStudyCards(lectureText, Number(targetLength), breakPoints);
-    const shaped = [];
-
-    for (const card of rawCards) {
-      if (mergedIntoPrev[card.id] && shaped.length > 0) {
-        const prev = shaped[shaped.length - 1];
-        shaped[shaped.length - 1] = {
-          ...prev,
-          points: [...prev.points, ...card.points],
-          fullText: `${prev.fullText} ${card.fullText}`.trim(),
-          wordCount: prev.wordCount + card.wordCount,
-          isCutOff: card.isCutOff,
-        };
-      } else {
-        shaped.push({ ...card });
-      }
-    }
-
-    return shaped.map((card, idx) => ({
-      ...card,
-      index: idx + 1,
-      recap: recapOverrides[card.id] ?? card.recap,
-      teacherPrompt: teacherPrompts[card.id] || '',
-    }));
-  }, [lectureText, targetLength, breakPoints, mergedIntoPrev, recapOverrides, teacherPrompts]);
-
-  function resetShaping(nextText) {
-    setLectureText(nextText);
-    setMergedIntoPrev({});
-    setRecapOverrides({});
-    setEditingRecapId(null);
-    setTeacherPrompts({});
-    setCreatedResult(null);
+  function seedDraftCheckIns(nextSegments, shouldSeed) {
+    if (!shouldSeed) return;
+    setCheckIns((prev) => {
+      const updated = { ...prev };
+      nextSegments.forEach((seg, idx) => {
+        if (!updated[seg.id]) {
+          const summary = seg.recap || `Segment ${idx + 1}`;
+          updated[seg.id] = {
+            questionText: `Which statement best summarizes Segment ${idx + 1}?`,
+            optionA: summary,
+            optionB: 'An unrelated topic not covered in this segment.',
+            optionC: '',
+            correctAnswer: summary,
+            explanation: `Key takeaway: ${summary}`,
+          };
+        }
+      });
+      return updated;
+    });
   }
 
-  async function handleFileSelected(file) {
-    if (!file) return;
+  async function runChunkPreview({
+    file = uploadedFile,
+    text = lectureText,
+    words = targetWords,
+    mode = breakMode,
+    draftCheckIns = autoDraftCheckIns,
+  } = {}) {
     setError('');
-    setSelectedFileName(file.name);
+    setPublished(null);
+    setEditingIndex(null);
+    setSplittingIndex(null);
+
+    if (!file && !String(text || '').trim()) {
+      setSegments([]);
+      return;
+    }
+
+    setExtracting(true);
+    try {
+      let rawChunkList = [];
+
+      if (file) {
+        const formData = new FormData();
+        formData.append('file', file);
+        if (String(text || '').trim()) {
+          formData.append('transcript', text.trim());
+        }
+        formData.append('wordsPerChunk', String(words));
+
+        const res = await fetch(`${SEGMENT_API}/uploadAndPreview`, {
+          method: 'POST',
+          body: formData,
+        });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody.message || 'Failed to extract and chunk uploaded file.');
+        }
+        const data = await res.json();
+        setSourceType(data.sourceType || 'PDF');
+        if (data.extractedText) {
+          setLectureText(data.extractedText);
+        }
+        rawChunkList =
+          mode === 'paragraph' && data.extractedText
+            ? fallbackChunkText(data.extractedText, words, 'paragraph')
+            : data.segments || [];
+      } else {
+        const res =
+          mode === 'sentence'
+            ? await fetch(`${SEGMENT_API}/previewTextChunks`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: text.trim(), wordsPerChunk: words }),
+              })
+            : null;
+
+        rawChunkList =
+          res && res.ok ? await res.json() : fallbackChunkText(text, words, mode);
+      }
+
+      const normalized = (Array.isArray(rawChunkList) ? rawChunkList : []).map((s, idx) => ({
+        id: `seg-${idx + 1}-${Date.now()}`,
+        recap: s.recap || '',
+        text: s.text || '',
+        wordCount: s.wordCount || countWords(s.text),
+        estimatedMinutes: s.estimatedMinutes || estimateMinutes(countWords(s.text)),
+        startTime: s.startTime ?? null,
+        endTime: s.endTime ?? null,
+      }));
+
+      setSegments(normalized);
+      seedDraftCheckIns(normalized, draftCheckIns);
+    } catch (err) {
+      if (!file && String(text || '').trim()) {
+        const fallback = fallbackChunkText(text, words, mode).map((s, idx) => ({
+          id: `seg-${idx + 1}-${Date.now()}`,
+          ...s,
+        }));
+        setSegments(fallback);
+        seedDraftCheckIns(fallback, draftCheckIns);
+      } else {
+        setError(err.message || 'Unable to process file.');
+      }
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  async function processSelectedFile(file) {
+    if (!file) return;
+    setUploadedFile(file);
+    setFileName(file.name);
+
+    const lower = file.name.toLowerCase();
+    const isVideoOrCaption =
+      file.type.startsWith('video/') ||
+      ['.mp4', '.webm', '.mov', '.mkv', '.avi', '.vtt', '.srt'].some((ext) =>
+        lower.endsWith(ext)
+      );
+    setSourceType(isVideoOrCaption ? 'VIDEO' : 'PDF');
 
     if (!lessonTitle.trim()) {
-      const cleanName = file.name
-        .replace(/\.[^/.]+$/, '')
-        .replace(/[-_]+/g, ' ')
-        .replace(/\b\w/g, (ch) => ch.toUpperCase());
-      setLessonTitle(cleanName);
+      setLessonTitle(file.name.replace(/\.[^/.]+$/, ''));
     }
 
-    if (/\.(txt|md|srt|vtt)$/i.test(file.name) || file.type.startsWith('text/')) {
-      try {
-        const text = await file.text();
-        resetShaping(text);
-      } catch {
-        setError('Could not read that text file. You can paste the lecture text directly below.');
+    if (
+      file.type.startsWith('video/') ||
+      ['.mp4', '.webm', '.mov', '.mkv', '.avi'].some((ext) => lower.endsWith(ext))
+    ) {
+      if (!lectureText.trim()) {
+        setError(
+          'Video selected. Paste the video transcript in the box below or upload a .vtt/.srt file to auto-split into segments.'
+        );
+        return;
       }
-    } else {
-      setError(
-        `Selected "${file.name}". Paste the lecture transcript or PDF text below to generate ~${targetLength}-word segments.`
-      );
+    }
+
+    await runChunkPreview({ file, text: lectureText, words: targetWords, mode: breakMode });
+  }
+
+  function handleFileInputChange(e) {
+    const file = e.target.files?.[0];
+    if (file) {
+      processSelectedFile(file);
     }
   }
 
-  async function handleSaveAndReview(e) {
+  function handleDrop(e) {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      processSelectedFile(file);
+    }
+  }
+
+  function handleTextChange(e) {
+    const nextText = e.target.value;
+    setLectureText(nextText);
+    if (!nextText.trim()) {
+      setSegments([]);
+      return;
+    }
+    const preview = fallbackChunkText(nextText, targetWords, breakMode).map((s, idx) => ({
+      id: `seg-${idx + 1}-${Date.now()}`,
+      ...s,
+    }));
+    setSegments(preview);
+    seedDraftCheckIns(preview, autoDraftCheckIns);
+  }
+
+  function handleMergeWithPrevious(index) {
+    if (index <= 0 || index >= segments.length) return;
+    const prev = segments[index - 1];
+    const curr = segments[index];
+    const mergedText = `${prev.text} ${curr.text}`.trim();
+    const wc = countWords(mergedText);
+
+    const next = [...segments];
+    next.splice(index - 1, 2, {
+      ...prev,
+      text: mergedText,
+      wordCount: wc,
+      estimatedMinutes: estimateMinutes(wc),
+      endTime: curr.endTime ?? prev.endTime,
+    });
+    setSegments(next);
+    setEditingIndex(null);
+    setSplittingIndex(null);
+  }
+
+  function handleSplitAtSentence(segIndex, sentenceBoundaryIndex) {
+    const target = segments[segIndex];
+    if (!target) return;
+    const sentences = splitSentencesClient(target.text);
+    if (sentenceBoundaryIndex <= 0 || sentenceBoundaryIndex >= sentences.length) return;
+
+    const firstText = sentences.slice(0, sentenceBoundaryIndex).join(' ').trim();
+    const secondText = sentences.slice(sentenceBoundaryIndex).join(' ').trim();
+    const w1 = countWords(firstText);
+    const w2 = countWords(secondText);
+
+    const next = [...segments];
+    next.splice(
+      segIndex,
+      1,
+      {
+        ...target,
+        id: `${target.id}-a`,
+        recap: sentences[0],
+        text: firstText,
+        wordCount: w1,
+        estimatedMinutes: estimateMinutes(w1),
+      },
+      {
+        ...target,
+        id: `${target.id}-b`,
+        recap: sentences[sentenceBoundaryIndex],
+        text: secondText,
+        wordCount: w2,
+        estimatedMinutes: estimateMinutes(w2),
+      }
+    );
+    setSegments(next);
+    setSplittingIndex(null);
+  }
+
+  function handleUpdateSegmentField(index, field, value) {
+    setSegments((prev) =>
+      prev.map((seg, idx) => {
+        if (idx !== index) return seg;
+        const updated = { ...seg, [field]: value };
+        if (field === 'text') {
+          const wc = countWords(value);
+          updated.wordCount = wc;
+          updated.estimatedMinutes = estimateMinutes(wc);
+        }
+        return updated;
+      })
+    );
+  }
+
+  function updateCheckInField(segId, field, value) {
+    setCheckIns((prev) => ({
+      ...prev,
+      [segId]: {
+        questionText: prev[segId]?.questionText || '',
+        optionA: prev[segId]?.optionA || '',
+        optionB: prev[segId]?.optionB || '',
+        optionC: prev[segId]?.optionC || '',
+        correctAnswer: prev[segId]?.correctAnswer || '',
+        explanation: prev[segId]?.explanation || '',
+        [field]: value,
+      },
+    }));
+  }
+
+  async function handleSaveSegments(e) {
     e.preventDefault();
     setError('');
 
-    if (!selectedCourseId) {
-      return setError('No assigned course selected. Ensure a course is assigned to your account in the database.');
+    const targetCourse = courseList.find((c) => String(c.id) === String(selectedCourseId));
+    if (!targetCourse) {
+      return setError('Please select a course from Assigned Courses.');
     }
     if (!lessonTitle.trim()) {
-      return setError('Please enter a lesson title.');
+      return setError('Please enter a Lesson Title.');
     }
-    if (cards.length === 0) {
-      return setError('Please upload a .txt/.md file or paste lecture text first.');
+    if (segments.length === 0) {
+      return setError('Please upload a file or paste lecture text to generate segments first.');
     }
 
-    const isVideo = /\.(mp4|mov|mp3|wav)$/i.test(selectedFileName);
     setSubmitting(true);
-
     try {
-      const result = await publishLessonToBackend({
-        courseId: selectedCourseId,
-        lessonTitle: lessonTitle.trim(),
-        sourceType: isVideo ? 'VIDEO' : 'PDF',
-        sourceName: selectedFileName || `${lessonTitle.trim()}.txt`,
-        cards,
-        autoGenerateQuestions,
-        status: 'SEGMENTS_SUGGESTED',
-      });
+      const totalMinutes = segments.reduce(
+        (sum, s) => sum + (s.estimatedMinutes || estimateMinutes(s.wordCount)),
+        0
+      );
 
-      const refreshed = await syncInstructorCoursesFromBackend(user?.id);
-      setCourses(refreshed);
-      setCreatedResult(result);
+      const lessonRes = await fetch(
+        `${LESSON_API}/postNewLesson/${encodeURIComponent(targetCourse.id)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: lessonTitle.trim(),
+            sourceType,
+            sourceUrl: fileName || null,
+            status: 'SEGMENTS_SUGGESTED',
+            estimatedDuration: Math.max(1, totalMinutes),
+          }),
+        }
+      );
+      if (!lessonRes.ok) throw new Error('Failed to create lesson.');
+      const createdLesson = await lessonRes.json();
+
+      const draftsPayload = segments.map((s, idx) => ({
+        orderIndex: idx + 1,
+        text:
+          s.recap && !s.text.startsWith(s.recap)
+            ? `${s.recap}\n\n${s.text}`
+            : s.text,
+        wordCount: s.wordCount || countWords(s.text),
+        estimatedMinutes: s.estimatedMinutes || estimateMinutes(s.wordCount),
+        startTime: s.startTime ?? null,
+        endTime: s.endTime ?? null,
+      }));
+
+      const saveRes = await fetch(
+        `${SEGMENT_API}/saveReviewedSegments/${encodeURIComponent(createdLesson.id)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            segments: draftsPayload,
+            fullText: lectureText.trim(),
+            publish: false,
+          }),
+        }
+      );
+      if (!saveRes.ok) throw new Error('Failed to save suggested segments.');
+      const savedSegments = await saveRes.json();
+
+      for (let i = 0; i < segments.length; i += 1) {
+        const draftSeg = segments[i];
+        const savedSeg = savedSegments[i];
+        const ci = checkIns[draftSeg.id];
+        if (savedSeg?.id && ci?.questionText?.trim() && ci?.optionA?.trim() && ci?.optionB?.trim()) {
+          await fetch(`${CHECKIN_API}/postNewCheckIn/${encodeURIComponent(savedSeg.id)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              questionText: ci.questionText.trim(),
+              optionA: ci.optionA.trim(),
+              optionB: ci.optionB.trim(),
+              optionC: ci.optionC?.trim() || null,
+              correctAnswer: ci.correctAnswer?.trim() || ci.optionA.trim(),
+              explanation: ci.explanation?.trim() || null,
+            }),
+          });
+        }
+      }
+
+      await syncInstructorCoursesFromBackend(user?.id).catch(() => {});
+
+      setPublished({
+        courseId: targetCourse.id,
+        lessonId: createdLesson.id,
+        courseName: targetCourse.title,
+        lessonTitle: createdLesson.title || lessonTitle.trim(),
+        segmentCount: savedSegments.length,
+        totalMinutes: Math.max(1, totalMinutes),
+      });
     } catch (err) {
-      setError(err.message || 'Unable to save lesson to the database.');
+      setError(err?.message || 'Unable to save suggested segments.');
     } finally {
       setSubmitting(false);
     }
   }
+
+  const backCourseId =
+    selectedCourseId || (routeCourseId && routeCourseId !== 'default' ? routeCourseId : '');
+  const totalWords = segments.reduce((sum, s) => sum + (s.wordCount || 0), 0);
+  const totalMinutes = segments.reduce((sum, s) => sum + (s.estimatedMinutes || 1), 0);
 
   return (
     <div className="student-page">
       <main id="main-content" className="student-container" tabIndex={-1}>
         <div className="student-breadcrumb-bar">
           <Link
-            to={
-              selectedCourseId
-                ? `/instructor/courses/${selectedCourseId}`
-                : '/instructor/dashboard'
-            }
+            to={backCourseId ? `/instructor/courses/${backCourseId}` : '/instructor/dashboard'}
             className="student-back-link"
           >
             ◂ Back to Course Lessons
           </Link>
         </div>
 
-        <form onSubmit={handleSaveAndReview} className="inst-editor-card" aria-labelledby="upload-magic-heading">
-          <div>
-            <h2 id="upload-magic-heading" className="student-h2">
-              Upload Lecture Video or PDF Text
-            </h2>
-            <p className="student-subtitle" style={{ marginTop: '0.25rem' }}>
-              Select one of your courses and upload a lecture - STEP splits at
-              sentence boundaries (~{targetLength} words each) and extracts key recaps.
-            </p>
-          </div>
-
-          <div className="inst-editor-row">
-            <div className="inst-field">
-              <label htmlFor="upload-course-select" className="inst-label">
-                Assigned Courses
-              </label>
-              <select
-                id="upload-course-select"
-                className="inst-input"
-                value={selectedCourseId}
-                disabled={submitting || courses.length === 0}
-                onChange={(e) => {
-                  setSelectedCourseId(e.target.value);
-                  setCreatedResult(null);
-                  navigate(`/instructor/courses/${e.target.value}/upload`, { replace: true });
-                }}
-              >
-                {courses.length === 0 ? (
-                  <option value="">No assigned courses available</option>
-                ) : (
-                  courses.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.title}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-
-            <div className="inst-field">
-              <label htmlFor="new-lesson-title" className="inst-label">
-                Lesson Title *
-              </label>
-              <input
-                id="new-lesson-title"
-                type="text"
-                className="inst-input"
-                placeholder="e.g., Lesson 1: Foundations of Memory"
-                value={lessonTitle}
-                disabled={submitting}
-                onChange={(e) => setLessonTitle(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-
+        {published && (
           <div
-            className="inst-dropzone"
-            role="button"
-            tabIndex={0}
-            onClick={() => fileInputRef.current?.click()}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                fileInputRef.current?.click();
-              }
-            }}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              const file = e.dataTransfer.files?.[0];
-              if (file) handleFileSelected(file);
-            }}
+            role="status"
+            className="student-feedback-banner student-feedback-banner--right"
+            style={{ marginBottom: '1rem' }}
           >
-            <strong>
-              {selectedFileName
-                ? `Loaded: ${selectedFileName}`
-                : 'Drop lecture file here or click to browse'}
-            </strong>
-            <span>Supports .TXT / .MD notes &amp; transcripts, or .PDF / .MP4 metadata</span>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,.txt,.md,.srt,.vtt,.mp4,.mp3"
-              className="student-sr-only"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) handleFileSelected(file);
-              }}
-            />
-          </div>
-
-          <div className="inst-field">
-            <label htmlFor="lecture-notes-input" className="inst-label">
-              Lecture Text / Transcript ({countWords(lectureText)} words) *
-            </label>
-            <textarea
-              id="lecture-notes-input"
-              rows={6}
-              className="inst-textarea"
-              placeholder="Paste lecture transcript or PDF notes here to auto-split into ~250-word segments..."
-              value={lectureText}
-              disabled={submitting}
-              onChange={(e) => resetShaping(e.target.value)}
-            />
-          </div>
-
-          <div className="inst-parsing-panel" role="region" aria-labelledby="parsing-rules-heading">
-            <h3 id="parsing-rules-heading" className="inst-parsing-panel__title">
-              Parsing Rules
-            </h3>
-
-            <div className="inst-editor-row">
-              <div className="inst-field">
-                <label htmlFor="target-length-select" className="inst-label">
-                  Target segment length
-                </label>
-                <select
-                  id="target-length-select"
-                  className="inst-input"
-                  value={targetLength}
-                  onChange={(e) => {
-                    setTargetLength(e.target.value);
-                    setMergedIntoPrev({});
-                  }}
-                >
-                  <option value="250">~250 words (Recommended)</option>
-                  <option value="180">~180 words (Shorter bursts)</option>
-                  <option value="300">~300 words (Extended)</option>
-                </select>
-              </div>
-
-              <div className="inst-field">
-                <label htmlFor="break-points-select" className="inst-label">
-                  Break points
-                </label>
-                <select
-                  id="break-points-select"
-                  className="inst-input"
-                  value={breakPoints}
-                  onChange={(e) => {
-                    setBreakPoints(e.target.value);
-                    setMergedIntoPrev({});
-                  }}
-                >
-                  <option value="sentence">End of sentence (Recommended)</option>
-                  <option value="paragraph">End of paragraph</option>
-                  <option value="topic">Topic transition</option>
-                </select>
-              </div>
-            </div>
-
-            <label className="inst-checkbox-row" htmlFor="auto-checkin-checkbox">
-              <input
-                id="auto-checkin-checkbox"
-                type="checkbox"
-                checked={autoGenerateQuestions}
-                onChange={(e) => setAutoGenerateQuestions(e.target.checked)}
-              />
-              <span>Auto-generate draft check-in questions</span>
-            </label>
-          </div>
-
-          {error && (
-            <div role="alert" className="step-auth-alert">
-              {error}
-            </div>
-          )}
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
-            <button
-              type="submit"
-              className="student-primary-btn"
-              disabled={submitting || cards.length === 0 || !selectedCourseId}
+            <strong>Saved:</strong> {published.courseName} — {published.lessonTitle} (
+            {published.segmentCount} segments, ~{published.totalMinutes} min).{' '}
+            <Link
+              to={`/instructor/courses/${published.courseId}/modules/${published.lessonId}/edit`}
+              style={{ textDecoration: 'underline', fontWeight: 700 }}
             >
-              {submitting
-                ? 'Saving Lesson...'
-                : `Save ${cards.length} Suggested Segments`}
-            </button>
-
-            {lectureText && (
-              <button
-                type="button"
-                className="student-ghost-btn"
-                disabled={submitting}
-                onClick={() => {
-                  setSelectedFileName('');
-                  setError('');
-                  resetShaping('');
-                }}
-              >
-                Clear Text
-              </button>
-            )}
-          </div>
-        </form>
-
-        {createdResult && (
-          <div className="inst-success-box" role="status" style={{ marginTop: '1.25rem' }}>
-            <div>
-              <strong>
-                Saved "{createdResult.lessonTitle}" ({createdResult.segmentCount} segments).
-              </strong>
-              <p className="student-subtitle" style={{ marginTop: '0.25rem' }}>
-                Review break points, edit check-in questions, and publish when ready.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              className="student-primary-btn"
-              onClick={() =>
-                navigate(
-                  `/instructor/courses/${createdResult.courseId}/modules/${createdResult.lessonId}/edit`
-                )
-              }
-            >
-              Review &amp; Publish Segments ▸
-            </button>
+              Open in Segment Editor ▸
+            </Link>
           </div>
         )}
 
-        {cards.length > 0 && (
-          <section className="student-section" aria-labelledby="preview-cards-heading">
-            <div className="student-section__header">
-              <h2 id="preview-cards-heading" className="student-h2">
-                Suggested Segments Preview ({cards.length})
-              </h2>
+        {error && (
+          <div role="alert" className="step-auth-alert">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSaveSegments}>
+          <section className="inst-upload-card">
+            <h2 className="inst-upload-card__title">Upload Lecture Video or PDF Text</h2>
+            <p className="inst-upload-card__subtitle">
+              Select one of your courses and upload a lecture - STEP splits at sentence boundaries (~{targetWords} words each) and extracts key recaps.
+            </p>
+
+            <div className="inst-upload-row-two">
+              <div className="inst-field">
+                <label htmlFor="assigned-course-select" className="inst-label">
+                  Assigned Courses
+                </label>
+                <select
+                  id="assigned-course-select"
+                  className="inst-select"
+                  value={selectedCourseId}
+                  disabled={loadingCourses}
+                  onChange={(e) => setSelectedCourseId(e.target.value)}
+                >
+                  {loadingCourses && <option value="">Loading courses...</option>}
+                  {!loadingCourses && courseList.length === 0 && (
+                    <option value="">No courses available</option>
+                  )}
+                  {courseList.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="inst-field">
+                <label htmlFor="lesson-title-input" className="inst-label">
+                  Lesson Title *
+                </label>
+                <input
+                  id="lesson-title-input"
+                  type="text"
+                  className="inst-input"
+                  value={lessonTitle}
+                  onChange={(e) => setLessonTitle(e.target.value)}
+                  placeholder="e.g., Lesson 1: Foundations of Memory"
+                />
+              </div>
             </div>
 
-            <div className="student-course-list">
-              {cards.map((card) => {
-                const isEditingRecap = editingRecapId === card.id;
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.txt,.md,.vtt,.srt,video/*,text/plain,application/pdf"
+              style={{ display: 'none' }}
+              onChange={handleFileInputChange}
+            />
+
+            <div
+              role="button"
+              tabIndex={0}
+              className={`inst-upload-dropzone ${isDragging ? 'is-dragging' : ''}`}
+              onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+            >
+              <div className="inst-upload-dropzone__title">
+                {fileName ? fileName : 'Drop lecture file here or click to browse'}
+              </div>
+              <div className="inst-upload-dropzone__sub">
+                {fileName
+                  ? `${sourceType} selected · Click to choose a different file`
+                  : 'Supports .TXT / .MD notes & transcripts, or .PDF / .MP4 metadata'}
+              </div>
+            </div>
+
+            <div className="inst-field" style={{ marginTop: '1.1rem' }}>
+              <label htmlFor="lecture-text-input" className="inst-label">
+                Lecture Text / Transcript ({countWords(lectureText)} words) *
+              </label>
+              <textarea
+                id="lecture-text-input"
+                className="inst-textarea"
+                rows={6}
+                value={lectureText}
+                onChange={handleTextChange}
+                placeholder="Paste lecture transcript or PDF notes here to auto-split into ~250-word segments..."
+              />
+            </div>
+
+            <div className="inst-parsing-card">
+              <div className="inst-parsing-card__title">Parsing Rules</div>
+
+              <div className="inst-upload-row-two">
+                <div className="inst-field">
+                  <label htmlFor="target-length-select" className="inst-label">
+                    Target segment length
+                  </label>
+                  <select
+                    id="target-length-select"
+                    className="inst-select"
+                    value={targetWords}
+                    onChange={(e) => {
+                      const nextWords = Number(e.target.value);
+                      setTargetWords(nextWords);
+                      if (uploadedFile || lectureText.trim()) {
+                        runChunkPreview({ words: nextWords });
+                      }
+                    }}
+                  >
+                    <option value={150}>~150 words (~1 min)</option>
+                    <option value={250}>~250 words (Recommended)</option>
+                    <option value={350}>~350 words (~2–3 min)</option>
+                  </select>
+                </div>
+
+                <div className="inst-field">
+                  <label htmlFor="break-points-select" className="inst-label">
+                    Break points
+                  </label>
+                  <select
+                    id="break-points-select"
+                    className="inst-select"
+                    value={breakMode}
+                    onChange={(e) => {
+                      const nextMode = e.target.value;
+                      setBreakMode(nextMode);
+                      if (uploadedFile || lectureText.trim()) {
+                        runChunkPreview({ mode: nextMode });
+                      }
+                    }}
+                  >
+                    <option value="sentence">End of sentence (Recommended)</option>
+                    <option value="paragraph">Paragraph breaks</option>
+                  </select>
+                </div>
+              </div>
+
+              <label className="inst-parsing-checkbox">
+                <input
+                  type="checkbox"
+                  checked={autoDraftCheckIns}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setAutoDraftCheckIns(checked);
+                    if (checked && segments.length > 0) {
+                      seedDraftCheckIns(segments, true);
+                    }
+                  }}
+                />
+                <span>Auto-generate draft check-in questions</span>
+              </label>
+            </div>
+
+            <div className="inst-upload-footer">
+              <button
+                type="submit"
+                className="student-primary-btn"
+                disabled={submitting || extracting || segments.length === 0}
+              >
+                {extracting
+                  ? 'Extracting & Chunking...'
+                  : submitting
+                    ? 'Saving Segments...'
+                    : `Save ${segments.length} Suggested Segments`}
+              </button>
+            </div>
+          </section>
+        </form>
+
+        {segments.length > 0 && (
+          <section className="inst-upload-card" style={{ marginTop: '1.25rem' }}>
+            <div className="inst-seg-preview-header">
+              <h2 className="inst-upload-card__title" style={{ margin: 0 }}>
+                Suggested Segments &amp; Break Points ({segments.length})
+              </h2>
+              <span className="student-step-counter">
+                {totalWords} words · ~{totalMinutes} min total
+              </span>
+            </div>
+
+            <div className="inst-seg-preview-list">
+              {segments.map((seg, idx) => {
+                const sentences = splitSentencesClient(seg.text);
+                const isEditing = editingIndex === idx;
+                const isSplitting = splittingIndex === idx;
+                const ci = checkIns[seg.id] || {};
+
                 return (
-                  <article key={card.id} className="inst-editor-card">
-                    <div className="inst-pane__header-row">
-                      <div>
-                        <span className="student-eyebrow">
-                          Segment {card.index} · {card.wordCount} words · ~{card.estimatedMinutes} min
+                  <article key={seg.id} className="inst-seg-preview-item">
+                    <div className="inst-seg-preview-header">
+                      <div className="inst-seg-preview-meta">
+                        <span className="inst-seg-preview-badge">Segment {idx + 1}</span>
+                        <span className="student-step-counter">
+                          {seg.wordCount} words · ~{seg.estimatedMinutes} min
                         </span>
-                        {isEditingRecap ? (
-                          <input
-                            type="text"
-                            className="inst-input"
-                            value={card.recap}
-                            onChange={(e) =>
-                              setRecapOverrides((prev) => ({
-                                ...prev,
-                                [card.id]: e.target.value,
-                              }))
-                            }
-                          />
-                        ) : (
-                          <h3 className="student-h2" style={{ fontSize: '1.05rem' }}>
-                            Key Recap: {card.recap}
-                          </h3>
+                        {seg.startTime != null && seg.endTime != null && (
+                          <span className="student-step-counter">
+                            · {Math.floor(seg.startTime)}s–{Math.ceil(seg.endTime)}s
+                          </span>
                         )}
                       </div>
 
-                      <div style={{ display: 'flex', gap: '0.5rem' }}>
-                        <button
-                          type="button"
-                          className="student-ghost-btn student-ghost-btn--sm"
-                          onClick={() =>
-                            setEditingRecapId(isEditingRecap ? null : card.id)
-                          }
-                        >
-                          {isEditingRecap ? 'Done' : 'Edit Recap'}
-                        </button>
-
-                        {card.index > 1 && (
+                      <div className="inst-seg-preview-meta">
+                        {idx > 0 && (
                           <button
                             type="button"
                             className="student-ghost-btn student-ghost-btn--sm"
-                            onClick={() =>
-                              setMergedIntoPrev((prev) => ({ ...prev, [card.id]: true }))
-                            }
+                            onClick={() => handleMergeWithPrevious(idx)}
                           >
-                            Merge with Previous
+                            Merge with prev
                           </button>
                         )}
+                        {sentences.length > 1 && (
+                          <button
+                            type="button"
+                            className="student-ghost-btn student-ghost-btn--sm"
+                            onClick={() => setSplittingIndex(isSplitting ? null : idx)}
+                          >
+                            {isSplitting ? 'Cancel split' : 'Split break point'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="student-ghost-btn student-ghost-btn--sm"
+                          onClick={() => setEditingIndex(isEditing ? null : idx)}
+                        >
+                          {isEditing ? 'Done' : 'Edit text'}
+                        </button>
                       </div>
                     </div>
 
-                    <p className="student-lesson-text">{card.fullText}</p>
+                    {isSplitting && (
+                      <div className="inst-seg-split-box">
+                        <div className="inst-label">
+                          Choose a sentence boundary to split Segment {idx + 1}:
+                        </div>
+                        {sentences.slice(0, -1).map((sent, sIdx) => (
+                          <div key={sIdx} className="inst-seg-split-row">
+                            <p style={{ margin: '0 0 0.35rem', fontSize: '0.9rem' }}>{sent}</p>
+                            <button
+                              type="button"
+                              className="student-ghost-btn student-ghost-btn--sm"
+                              onClick={() => handleSplitAtSentence(idx, sIdx + 1)}
+                            >
+                              ✂ Split after sentence {sIdx + 1}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
-                    <div className="inst-field">
-                      <label htmlFor={`prompt-${card.id}`} className="inst-label">
-                        Custom Check-in Question Prompt (optional)
-                      </label>
-                      <input
-                        id={`prompt-${card.id}`}
-                        type="text"
-                        className="inst-input"
-                        placeholder="Leave blank to auto-draft from the key recap..."
-                        value={teacherPrompts[card.id] || ''}
-                        onChange={(e) =>
-                          setTeacherPrompts((prev) => ({
-                            ...prev,
-                            [card.id]: e.target.value,
-                          }))
-                        }
-                      />
-                    </div>
+                    {isEditing ? (
+                      <div className="inst-field">
+                        <textarea
+                          className="inst-textarea"
+                          value={seg.text}
+                          onChange={(e) => handleUpdateSegmentField(idx, 'text', e.target.value)}
+                        />
+                      </div>
+                    ) : (
+                      <p className="inst-seg-preview-body">{seg.text}</p>
+                    )}
+
+                    {autoDraftCheckIns && (
+                      <details className="inst-seg-checkin-details">
+                        <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: '0.9rem' }}>
+                          Draft Check-in Question for Segment {idx + 1}
+                        </summary>
+                        <div style={{ marginTop: '0.75rem' }}>
+                          <div className="inst-field">
+                            <input
+                              type="text"
+                              className="inst-input"
+                              placeholder="Question prompt..."
+                              value={ci.questionText || ''}
+                              onChange={(e) =>
+                                updateCheckInField(seg.id, 'questionText', e.target.value)
+                              }
+                            />
+                          </div>
+                          <div className="inst-upload-row-two">
+                            <div className="inst-field">
+                              <input
+                                type="text"
+                                className="inst-input"
+                                placeholder="Option A (correct answer)"
+                                value={ci.optionA || ''}
+                                onChange={(e) =>
+                                  updateCheckInField(seg.id, 'optionA', e.target.value)
+                                }
+                              />
+                            </div>
+                            <div className="inst-field">
+                              <input
+                                type="text"
+                                className="inst-input"
+                                placeholder="Option B"
+                                value={ci.optionB || ''}
+                                onChange={(e) =>
+                                  updateCheckInField(seg.id, 'optionB', e.target.value)
+                                }
+                              />
+                            </div>
+                          </div>
+                          <input
+                            type="text"
+                            className="inst-input"
+                            placeholder="Explanation..."
+                            value={ci.explanation || ''}
+                            onChange={(e) =>
+                              updateCheckInField(seg.id, 'explanation', e.target.value)
+                            }
+                          />
+                        </div>
+                      </details>
+                    )}
                   </article>
                 );
               })}

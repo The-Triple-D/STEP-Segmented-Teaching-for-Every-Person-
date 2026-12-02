@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,9 +16,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.csit321G6.tripleD.step.entity.SegmentEntity;
 import com.csit321G6.tripleD.step.service.SegmentService;
+import com.csit321G6.tripleD.step.service.SegmentService.FileChunkPreviewResponse;
+import com.csit321G6.tripleD.step.service.SegmentService.SegmentDraftDto;
+import com.csit321G6.tripleD.step.service.SegmentService.SegmentPreviewDto;
 
 @RestController
 @RequestMapping("/segment/api")
@@ -28,6 +33,40 @@ public class SegmentController {
     SegmentService sserv;
 
     public record ChunkLessonRequest(String text, Integer wordsPerChunk) {}
+
+    public record SaveReviewedSegmentsRequest(
+            List<SegmentDraftDto> segments,
+            String fullText,
+            Boolean publish
+    ) {}
+
+    @PostMapping("/previewTextChunks")
+    public List<SegmentPreviewDto> previewTextChunks(@RequestBody ChunkLessonRequest request) {
+        String text = request != null ? request.text() : null;
+        Integer wordsPerChunk = request != null ? request.wordsPerChunk() : null;
+        return sserv.previewChunksFromText(text, wordsPerChunk);
+    }
+
+    @PostMapping(value = "/uploadAndPreview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public FileChunkPreviewResponse uploadAndPreview(
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @RequestParam(value = "transcript", required = false) String transcript,
+            @RequestParam(value = "wordsPerChunk", required = false) Integer wordsPerChunk
+    ) {
+        return sserv.extractAndPreviewFile(file, transcript, wordsPerChunk);
+    }
+
+    @PostMapping("/saveReviewedSegments/{lessonId}")
+    @ResponseStatus(HttpStatus.CREATED)
+    public List<SegmentEntity> saveReviewedSegments(
+            @PathVariable String lessonId,
+            @RequestBody SaveReviewedSegmentsRequest request
+    ) {
+        List<SegmentDraftDto> segments = request != null ? request.segments() : List.of();
+        String fullText = request != null ? request.fullText() : null;
+        boolean publish = request == null || request.publish() == null || request.publish();
+        return sserv.saveReviewedSegments(lessonId, segments, fullText, publish);
+    }
 
     @PostMapping("/chunkLesson/{lessonId}")
     @ResponseStatus(HttpStatus.CREATED)
