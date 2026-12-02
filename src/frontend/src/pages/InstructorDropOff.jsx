@@ -10,11 +10,24 @@ export default function InstructorDropOff() {
   const [courses] = useState(() => getInstructorCourses());
   const course = courses.find((c) => c.id === courseId) || courses[0];
 
-  const publishedModules = course.modules.filter((m) => m.status === 'published');
-  const activeModule = publishedModules[0] || course.modules[0];
+  if (!course) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-empty-box">
+            <p>No courses available for analytics yet.</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const lessons = course.lessons || course.modules || [];
+  const publishedLessons = lessons.filter((m) => m.status === 'published');
+  const activeLesson = publishedLessons[0] || lessons[0];
 
   const largestDrop = useMemo(() => {
-    const segs = activeModule?.segments || [];
+    const segs = activeLesson?.segments || [];
     if (segs.length < 2) return null;
     let maxDiff = -1;
     let flagged = null;
@@ -26,11 +39,11 @@ export default function InstructorDropOff() {
       }
     }
     return flagged;
-  }, [activeModule]);
+  }, [activeLesson]);
 
   const handleExportCsv = () => {
     const header = 'Segment Number,Title,Completion Rate (%),Students Completed\n';
-    const rows = (activeModule?.segments || [])
+    const rows = (activeLesson?.segments || [])
       .map(
         (seg) =>
           `${seg.number},"${seg.title.replace(/"/g, '""')}",${seg.completionRate},${seg.studentsCompleted}`
@@ -41,7 +54,7 @@ export default function InstructorDropOff() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${course.id}-${activeModule.id}-dropoff.csv`;
+    link.download = `${course.id}-${activeLesson?.id || 'lesson'}-dropoff.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -69,14 +82,14 @@ export default function InstructorDropOff() {
 
         <section className="inst-funnel-card" aria-labelledby="funnel-heading">
           <div>
-            <span className="student-eyebrow">{activeModule?.title}</span>
+            <span className="student-eyebrow">{activeLesson?.title || 'No lessons yet'}</span>
             <h2 id="funnel-heading" className="student-h2">
               Segment Completion Funnel — {course.title}
             </h2>
           </div>
 
           <div className="inst-funnel-list">
-            {(activeModule?.segments || []).map((seg) => {
+            {(activeLesson?.segments || []).map((seg) => {
               const isFlagged = largestDrop && seg.id === largestDrop.id;
               return (
                 <div key={seg.id} className="inst-funnel-row">

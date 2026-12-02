@@ -4,8 +4,8 @@ import {
   countWords,
   estimateMinutes,
   evaluateSegmentChecklist,
-  findCourseAndModule,
-  updateModuleSegments
+  findCourseAndLesson,
+  updateLessonSegments,
 } from '../context/instructorStore';
 import '../styles/instructor.css';
 
@@ -13,23 +13,39 @@ export default function InstructorModuleEditor() {
   const { courseId, moduleId } = useParams();
 
   const initial = useMemo(
-    () => findCourseAndModule(courseId, moduleId),
+    () => findCourseAndLesson(courseId, moduleId),
     [courseId, moduleId]
   );
 
   const [course] = useState(initial.course);
-  const [moduleTitle] = useState(initial.module.title);
-  const [moduleStatus, setModuleStatus] = useState(initial.module.status);
-  const [segments, setSegments] = useState(initial.module.segments);
+  const [lesson] = useState(initial.lesson);
+  const [lessonStatus, setLessonStatus] = useState(initial.lesson?.status || 'draft');
+  const [segments, setSegments] = useState(initial.lesson?.segments || []);
+  const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
 
   const [activeIndex, setActiveIndex] = useState(() => {
-    const idx = initial.module.segments.findIndex(
-      (s) => !evaluateSegmentChecklist(s).allPassed
-    );
+    const segs = initial.lesson?.segments || [];
+    const idx = segs.findIndex((s) => !evaluateSegmentChecklist(s).allPassed);
     return idx !== -1 ? idx : 0;
   });
 
   const [toastMessage, setToastMessage] = useState('');
+
+  if (!course || !lesson || segments.length === 0) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-empty-box">
+            <p>Lesson or segments not found.</p>
+            <Link to="/instructor/dashboard" className="student-back-link">
+              ◂ Back to Dashboard
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const activeSegment = segments[activeIndex] || segments[0];
   const check = evaluateSegmentChecklist(activeSegment);
@@ -64,7 +80,7 @@ export default function InstructorModuleEditor() {
         );
         return {
           ...seg,
-          checkin: { ...seg.checkin, options: nextOptions }
+          checkin: { ...seg.checkin, options: nextOptions },
         };
       })
     );
@@ -77,20 +93,36 @@ export default function InstructorModuleEditor() {
       altTextAll: evaluations.every((e) => e.altTextAdded),
       questionsAll: evaluations.every((e) => e.questionAdded),
       readyCount: evaluations.filter((e) => e.allPassed).length,
-      allPassed: evaluations.every((e) => e.allPassed)
+      allPassed: evaluations.every((e) => e.allPassed),
     };
   }, [segments]);
 
-  const handleSaveDraft = () => {
-    updateModuleSegments(course.id, initial.module.id, segments, moduleStatus);
-    setToastMessage('Draft changes saved.');
+  const handleSaveDraft = async () => {
+    setSaving(true);
+    setErrorMessage('');
+    try {
+      await updateLessonSegments(course.id, lesson.id, segments, lessonStatus);
+      setToastMessage('Draft changes saved to MySQL.');
+    } catch (err) {
+      setErrorMessage(err.message || 'Could not save changes.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handlePublishModule = () => {
+  const handlePublishLesson = async () => {
     if (!readinessSummary.allPassed) return;
-    updateModuleSegments(course.id, initial.module.id, segments, 'published');
-    setModuleStatus('published');
-    setToastMessage(`${moduleTitle} published. Students can now access it.`);
+    setSaving(true);
+    setErrorMessage('');
+    try {
+      await updateLessonSegments(course.id, lesson.id, segments, 'published');
+      setLessonStatus('published');
+      setToastMessage(`${lesson.title} published to MySQL. Students can now access it.`);
+    } catch (err) {
+      setErrorMessage(err.message || 'Could not publish lesson.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -98,7 +130,7 @@ export default function InstructorModuleEditor() {
       <main id="main-content" className="student-container" tabIndex={-1}>
         <div className="student-breadcrumb-bar">
           <Link to={`/instructor/courses/${course.id}`} className="student-back-link">
-            ◂ Back to {course.title} Modules
+            ◂ Back to {course.title} Lessons
           </Link>
         </div>
 
@@ -112,8 +144,13 @@ export default function InstructorModuleEditor() {
           </div>
         )}
 
+        {errorMessage && (
+          <div className="step-auth-alert" role="alert">
+            {errorMessage}
+          </div>
+        )}
+
         <div className="inst-review-layout">
-          {/* Left Column: Single Active Segment Editor */}
           <section className="inst-editor-card" aria-label="Active segment editor">
             <div className="inst-pane__header-row">
               <div>
@@ -168,7 +205,6 @@ export default function InstructorModuleEditor() {
               />
             </div>
 
-            {/* Check-in Question Builder */}
             <div className="inst-question-builder">
               <span className="student-eyebrow">Check-in Question Builder</span>
 
@@ -218,7 +254,7 @@ export default function InstructorModuleEditor() {
                     value={activeSegment.checkin?.correctIndex ?? 0}
                     onChange={(e) =>
                       updateCheckinField({
-                        correctIndex: Number(e.target.value)
+                        correctIndex: Number(e.target.value),
                       })
                     }
                   >
@@ -241,7 +277,7 @@ export default function InstructorModuleEditor() {
                     value={activeSegment.checkin?.feedbackRight || ''}
                     onChange={(e) =>
                       updateCheckinField({
-                        feedbackRight: e.target.value
+                        feedbackRight: e.target.value,
                       })
                     }
                   />
@@ -296,7 +332,6 @@ export default function InstructorModuleEditor() {
             </div>
           </section>
 
-          {/* Right Column: Accessibility & Publish Checklist */}
           <aside className="inst-sidebar-card" aria-labelledby="checklist-heading">
             <h2 id="checklist-heading" className="student-h2">
               Accessibility &amp; Publish Checklist
@@ -341,13 +376,13 @@ export default function InstructorModuleEditor() {
             </ul>
 
             <p
-              id="publish-module-hint"
+              id="publish-lesson-hint"
               className="student-subtitle"
               style={{ fontSize: '0.86rem' }}
             >
               {readinessSummary.allPassed
                 ? 'Every segment passes accessibility and check-in checks.'
-                : 'Complete the remaining check-in question to unlock Publish Module.'}
+                : 'Complete the remaining check-in question to unlock Publish Lesson.'}
             </p>
 
             <div className="inst-sidebar-card__actions">
@@ -355,19 +390,22 @@ export default function InstructorModuleEditor() {
                 type="button"
                 className="student-primary-btn"
                 style={{ width: '100%' }}
-                disabled={!readinessSummary.allPassed}
-                aria-describedby="publish-module-hint"
-                onClick={handlePublishModule}
+                disabled={!readinessSummary.allPassed || saving}
+                aria-describedby="publish-lesson-hint"
+                onClick={handlePublishLesson}
               >
-                {moduleStatus === 'published'
-                  ? '✓ Update Published Module'
-                  : 'Publish Module'}
+                {saving
+                  ? 'Saving...'
+                  : lessonStatus === 'published'
+                  ? '✓ Update Published Lesson'
+                  : 'Publish Lesson'}
               </button>
 
               <button
                 type="button"
                 className="student-ghost-btn"
                 style={{ width: '100%' }}
+                disabled={saving}
                 onClick={handleSaveDraft}
               >
                 Save Draft

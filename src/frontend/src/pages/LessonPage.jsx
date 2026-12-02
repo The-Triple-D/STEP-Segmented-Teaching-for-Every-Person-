@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../context/useAuth.js';
 import {
   findCourseAndSegment,
+  getActiveCourses,
   getStudentState,
-  updateStudentState
+  recordSegmentCompletion,
+  syncCoursesFromBackend,
+  updateStudentState,
 } from '../context/studentStore';
 import '../styles/student.css';
 
@@ -12,37 +16,53 @@ const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 export default function LessonPage() {
   const { segmentId } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [studentState, setStudentState] = useState(() => getStudentState());
-  const { course, module, segment, segmentIndex } = useMemo(
-    () => findCourseAndSegment(segmentId),
-    [segmentId]
+  const [courses, setCourses] = useState(() => getActiveCourses());
+  const [loading, setLoading] = useState(() => getActiveCourses().length === 0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    syncCoursesFromBackend(controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setCourses(loaded);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const { course, lesson, segment, segmentIndex } = useMemo(
+    () => findCourseAndSegment(segmentId, courses),
+    [segmentId, courses]
   );
 
-  const moduleSegments = module?.segments || [];
+  const lessonSegments = lesson?.segments || [];
+  const formats = segment?.formats || ['Read', 'Listen', 'Visual'];
 
-  const initialFormat = segment.formats.includes(studentState.preferredFormat)
+  const initialFormat = formats.includes(studentState.preferredFormat)
     ? studentState.preferredFormat
-    : segment.formats[0];
+    : formats[0];
 
   const [activeFormat, setActiveFormat] = useState(initialFormat);
-  const [textMode, setTextMode] = useState('full'); // 'full' | 'concise'
+  const [textMode, setTextMode] = useState('full');
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
 
-  // Text-to-Speech (Read tab) state
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [ttsSpeed, setTtsSpeed] = useState(1);
 
-  // Audio player state (Listen tab)
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [showTranscript, setShowTranscript] = useState(true);
   const [audioSeconds, setAudioSeconds] = useState(0);
-  const totalAudioSeconds = segment.durationMin * 60;
+  const totalAudioSeconds = (segment?.durationMin || 2) * 60;
 
-  // Check-in state
   const [selectedOption, setSelectedOption] = useState(null);
   const [submitted, setSubmitted] = useState(false);
+  const [lessonCompleted, setLessonCompleted] = useState(false);
   const headingRef = useRef(null);
 
   const stopSpeech = () => {
@@ -53,14 +73,16 @@ export default function LessonPage() {
   };
 
   useEffect(() => {
+    if (!segment || !course) return;
     stopSpeech();
-    const nextFmt = segment.formats.includes(studentState.preferredFormat)
+    const nextFmt = formats.includes(studentState.preferredFormat)
       ? studentState.preferredFormat
-      : segment.formats[0];
+      : formats[0];
     setActiveFormat(nextFmt);
     setTextMode('full');
     setSelectedOption(null);
     setSubmitted(false);
+    setLessonCompleted(false);
     setIsPlaying(false);
     setAudioSeconds(0);
 
@@ -70,15 +92,15 @@ export default function LessonPage() {
         resume: {
           ...prev.resume,
           courseId: course.id,
-          segmentId: segment.id
-        }
+          segmentId: segment.id,
+        },
       }))
     );
 
     if (headingRef.current) {
       headingRef.current.focus();
     }
-  }, [segment.id]);
+  }, [segment?.id]);
 
   useEffect(() => {
     return () => stopSpeech();
@@ -103,6 +125,33 @@ export default function LessonPage() {
     }, Math.round(1000 / speed));
     return () => window.clearInterval(timer);
   }, [isPlaying, speed, totalAudioSeconds]);
+
+  if (loading && !segment) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-empty-box" role="status">
+            Loading lesson segment...
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!segment || !course || !lesson) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-empty-box">
+            <p>Lesson segment not found in the database.</p>
+            <Link to="/courses" className="student-back-link">
+              ◂ Back to Courses
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const activeReadingText =
     textMode === 'concise' && segment.conciseText
@@ -159,10 +208,10 @@ export default function LessonPage() {
       resume: {
         courseId: course.id,
         segmentId: segment.id,
-        audioSeconds
-      }
+        audioSeconds,
+      },
     }));
-    navigate(`/courses/${course.id}/modules/${module.id}`);
+    navigate(`/courses/${course.id}/modules/${lesson.id}`);
   };
 
   const handleNext = () => {
@@ -172,32 +221,42 @@ export default function LessonPage() {
       ? studentState.completedSegmentIds
       : [...studentState.completedSegmentIds, segment.id];
 
-    const nextSegment = moduleSegments[segmentIndex + 1];
+    const nextSegment = lessonSegments[segmentIndex + 1];
 
     const updated = updateStudentState((prev) => ({
       ...prev,
       completedSegmentIds: nextCompleted,
-      effortPoints: alreadyDone ? prev.effortPoints : prev.effortPoints + 15,
+      effortPoints: alreadyDone ? prev.effortPoints : prev.effortPoints + 10,
       resume: {
         courseId: course.id,
         segmentId: nextSegment ? nextSegment.id : segment.id,
-        audioSeconds: 0
-      }
+        audioSeconds: 0,
+      },
     }));
 
     setStudentState(updated);
 
+    if (user?.isStudent && user?.id) {
+      recordSegmentCompletion(user.id, segment.id).then((res) => {
+        if (res?.state) {
+          setStudentState(res.state);
+        }
+      });
+    }
+
     if (nextSegment) {
       setLiveAnnouncement(
-        `Segment ${segment.number} complete. Segment ${nextSegment.number} of ${moduleSegments.length} is next.`
+        `Segment ${segment.number} complete. Segment ${nextSegment.number} of ${lessonSegments.length} is next.`
       );
       navigate(`/lessons/${nextSegment.id}`);
     } else {
-      navigate(`/courses/${course.id}/modules/${module.id}`);
+      setLessonCompleted(true);
+      setLiveAnnouncement('Lesson completed!');
+      navigate(`/courses/${course.id}/modules/${lesson.id}`);
     }
   };
 
-  const prevSegment = segmentIndex > 0 ? moduleSegments[segmentIndex - 1] : null;
+  const prevSegment = segmentIndex > 0 ? lessonSegments[segmentIndex - 1] : null;
   const isCorrect = selectedOption === segment.checkin.correctIndex;
   const formatTime = (sec) => {
     const m = Math.floor(sec / 60);
@@ -210,10 +269,10 @@ export default function LessonPage() {
       <main id="main-content" className="student-container" tabIndex={-1}>
         <div className="student-breadcrumb-bar">
           <Link
-            to={`/courses/${course.id}/modules/${module.id}`}
+            to={`/courses/${course.id}/modules/${lesson.id}`}
             className="student-back-link"
           >
-            ◂ Back to {module.title}
+            ◂ Back to {lesson.title}
           </Link>
         </div>
 
@@ -228,20 +287,20 @@ export default function LessonPage() {
             className="student-thin-progress"
             role="progressbar"
             aria-valuemin={1}
-            aria-valuemax={moduleSegments.length}
+            aria-valuemax={lessonSegments.length}
             aria-valuenow={segment.number}
-            aria-label={`Segment ${segment.number} of ${moduleSegments.length}`}
+            aria-label={`Segment ${segment.number} of ${lessonSegments.length}`}
           >
             <div
               className="student-thin-progress__fill"
-              style={{ width: `${(segment.number / moduleSegments.length) * 100}%` }}
+              style={{ width: `${(segment.number / lessonSegments.length) * 100}%` }}
             />
           </div>
 
           <div className="student-format-bar" role="group" aria-label="Lesson format">
             <span className="student-format-bar__label">Format:</span>
             {['Read', 'Listen', 'Visual'].map((fmt) => {
-              const available = segment.formats.includes(fmt);
+              const available = formats.includes(fmt);
               const isActive = activeFormat === fmt;
               return (
                 <button
@@ -259,7 +318,6 @@ export default function LessonPage() {
           </div>
         </div>
 
-        {/* Content Body per active format */}
         <section className="student-lesson-body" aria-label={`${activeFormat} lesson content`}>
           {activeFormat === 'Read' && (
             <>
@@ -348,7 +406,7 @@ export default function LessonPage() {
                   aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
                   onClick={() => setIsPlaying((p) => !p)}
                 >
-                  {isPlaying ? '❚❚ Pause' : '▶ Play'}
+                  {isPlaying ? '⏸ Pause' : '▶ Play'}
                 </button>
 
                 <input
@@ -417,7 +475,6 @@ export default function LessonPage() {
           )}
         </section>
 
-        {/* Check-in Question Card */}
         <section className="student-checkin-card" aria-labelledby="checkin-heading">
           <span id="checkin-heading" className="student-eyebrow">
             Check-in
@@ -473,7 +530,12 @@ export default function LessonPage() {
           )}
         </section>
 
-        {/* Footer Controls */}
+        {lessonCompleted && (
+          <div role="status" className="student-feedback-banner student-feedback-banner--right">
+            <strong>Lesson completed!</strong> Progress is now 100%.
+          </div>
+        )}
+
         <footer className="student-player-footer">
           <button
             type="button"
@@ -497,7 +559,7 @@ export default function LessonPage() {
             className="student-primary-btn"
             onClick={handleNext}
           >
-            {segmentIndex + 1 < moduleSegments.length ? 'Next ▸' : 'Complete Module ✓'}
+            {segmentIndex + 1 < lessonSegments.length ? 'Next ▸' : 'Complete Lesson ✓'}
           </button>
         </footer>
 

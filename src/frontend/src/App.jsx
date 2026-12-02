@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom'
+import { Routes, Route, Navigate } from 'react-router-dom'
 import Layout from './components/Layout.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 import { useAuth } from './context/useAuth.js'
@@ -26,10 +26,23 @@ import InstructorDropOff from './pages/InstructorDropOff.jsx'
 
 function RoleDashboard() {
   const { user } = useAuth()
-  if (user?.role?.toUpperCase() === 'INSTRUCTOR') {
+  if (user?.isInstructor || user?.role?.toUpperCase() === 'INSTRUCTOR') {
     return <InstructorDashboard />
   }
   return <Home />
+}
+
+function InstructorOnlyRoute({ children }) {
+  const { user } = useAuth() || {}
+  const isInstructor =
+    Boolean(user?.isInstructor) ||
+    String(user?.role || '').toLowerCase() === 'instructor'
+
+  if (!isInstructor) {
+    return <Navigate to="/dashboard" replace />
+  }
+
+  return children
 }
 
 export default function App() {
@@ -47,6 +60,7 @@ export default function App() {
           <Route path="/courses" element={<CourseList />} />
           <Route path="/courses/:courseId" element={<CourseModules />} />
           <Route path="/courses/:courseId/modules/:moduleId" element={<LessonList />} />
+          <Route path="/courses/:courseId/lessons/:moduleId" element={<LessonList />} />
           <Route path="/lessons/:segmentId" element={<LessonPage />} />
           <Route path="/segments/:id" element={<SegmentView />} />
           <Route path="/checkin/:id" element={<CheckIn />} />
@@ -54,16 +68,55 @@ export default function App() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/account" element={<EditAccount />} />
 
-          {/* Instructor Routes (Steps 1–6) */}
-          <Route path="/instructor/dashboard" element={<InstructorDashboard />} />
-          <Route path="/instructor/courses/:courseId" element={<InstructorCourseModules />} />
-          <Route path="/instructor/courses/:courseId/upload" element={<InstructorUpload />} />
+          {/* Instructor Routes (Guarded by PR #32 InstructorOnlyRoute) */}
+          <Route
+            path="/instructor/dashboard"
+            element={
+              <InstructorOnlyRoute>
+                <InstructorDashboard />
+              </InstructorOnlyRoute>
+            }
+          />
+          <Route
+            path="/instructor/courses/:courseId"
+            element={
+              <InstructorOnlyRoute>
+                <InstructorCourseModules />
+              </InstructorOnlyRoute>
+            }
+          />
+          <Route
+            path="/instructor/courses/:courseId/upload"
+            element={
+              <InstructorOnlyRoute>
+                <InstructorUpload />
+              </InstructorOnlyRoute>
+            }
+          />
           <Route
             path="/instructor/courses/:courseId/modules/:moduleId/edit"
-            element={<InstructorModuleEditor />}
+            element={
+              <InstructorOnlyRoute>
+                <InstructorModuleEditor />
+              </InstructorOnlyRoute>
+            }
           />
-          <Route path="/instructor/analytics" element={<InstructorDropOff />} />
-          <Route path="/instructor/analytics/:courseId" element={<InstructorDropOff />} />
+          <Route
+            path="/instructor/analytics"
+            element={
+              <InstructorOnlyRoute>
+                <InstructorDropOff />
+              </InstructorOnlyRoute>
+            }
+          />
+          <Route
+            path="/instructor/analytics/:courseId"
+            element={
+              <InstructorOnlyRoute>
+                <InstructorDropOff />
+              </InstructorOnlyRoute>
+            }
+          />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Route>

@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/useAuth.js';
 import {
-  COURSES,
   computeBadges,
-  getCourseProgress,
-  getStudentState
+  getStudentState,
+  syncProgressFromBackend,
 } from '../context/studentStore';
 
 const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -46,21 +46,99 @@ function BadgeIcon({ id }) {
 
 export default function Progress() {
   const navigate = useNavigate();
-  const [state] = useState(() => getStudentState());
+  const { user } = useAuth();
+  const isStudent =
+    Boolean(user?.isStudent) ||
+    String(user?.role || '').toLowerCase() === 'student';
 
-  const badges = computeBadges(state);
-  const unlockedCount = badges.filter((b) => b.unlocked).length;
-  const totalCompleted = state.completedSegmentIds.length;
+  const [state, setState] = useState(() => getStudentState());
+  const [backendCourses, setBackendCourses] = useState([]);
+  const [loading, setLoading] = useState(isStudent);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
-  const totalSegments = COURSES.reduce(
-    (sum, course) => sum + getCourseProgress(course, state.completedSegmentIds).totalCount,
-    0
+  useEffect(() => {
+    if (!user?.id || !isStudent) {
+      setLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError('');
+
+    syncProgressFromBackend(user.id, controller.signal)
+      .then(({ dashboard, state: nextState }) => {
+        if (controller.signal.aborted) return;
+        setState(nextState);
+        setBackendCourses(dashboard.courses || []);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setLoadError(err.message || 'Unable to load progress from server.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [user?.id, isStudent, attempt]);
+
+  if (!user || !isStudent) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-empty-box">
+            <p>The personal learning progress dashboard is only available to student accounts.</p>
+            <Link to="/dashboard" className="student-back-link">
+              ◂ Back to Dashboard
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const courseSummaries = backendCourses.map((c) => {
+    const percent =
+      c.totalSegments > 0
+        ? Math.round((c.completedSegments / c.totalSegments) * 100)
+        : 0;
+    const statusLabel =
+      c.totalSegments > 0 && c.completedSegments === c.totalSegments
+        ? 'Completed'
+        : c.completedSegments > 0
+        ? 'In progress'
+        : 'Not started';
+
+    return {
+      id: c.id,
+      title: c.title,
+      completedCount: c.completedSegments,
+      totalCount: c.totalSegments,
+      percent,
+      statusLabel,
+    };
+  });
+
+  const coursesStarted = courseSummaries.filter((c) => c.completedCount > 0).length;
+  const anyCourseComplete = courseSummaries.some(
+    (c) => c.totalCount > 0 && c.completedCount === c.totalCount
   );
 
-  const highestCoursePercent = COURSES.reduce((max, course) => {
-    const { percent } = getCourseProgress(course, state.completedSegmentIds);
-    return Math.max(max, percent);
-  }, 0);
+  const badges = computeBadges(state).map((badge) =>
+    badge.id === 'course-finisher'
+      ? { ...badge, unlocked: badge.unlocked || anyCourseComplete }
+      : badge
+  );
+
+  const unlockedCount = badges.filter((b) => b.unlocked).length;
+  const totalCompleted = state.completedSegmentIds.length;
+  const totalSegments = courseSummaries.reduce((sum, c) => sum + c.totalCount, 0);
+  const highestCoursePercent = courseSummaries.reduce(
+    (max, c) => Math.max(max, c.percent),
+    0
+  );
 
   const getBadgeProgress = (badgeId) => {
     if (badgeId === 'first-step') {
@@ -77,21 +155,32 @@ export default function Progress() {
     }
     return {
       percent: highestCoursePercent,
-      label: `${highestCoursePercent}% best course`
+      label: `${highestCoursePercent}% best course`,
     };
   };
-
-  const completedCourses = COURSES.filter((course) => {
-    const { completedCount, totalCount } = getCourseProgress(
-      course,
-      state.completedSegmentIds
-    );
-    return totalCount > 0 && completedCount === totalCount;
-  });
 
   return (
     <div className="student-page">
       <main id="main-content" className="student-container" tabIndex={-1}>
+        {loading && (
+          <div className="student-empty-box" role="status">
+            Loading your progress...
+          </div>
+        )}
+
+        {loadError && (
+          <div className="student-empty-box" role="alert">
+            <p>{loadError}</p>
+            <button
+              type="button"
+              className="student-primary-btn student-primary-btn--sm"
+              onClick={() => setAttempt((v) => v + 1)}
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
         <section className="student-stats-grid" aria-label="Learning summary">
           <div className="student-stat-box">
             <span className="student-stat-box__label">Current Streak</span>
@@ -114,7 +203,9 @@ export default function Progress() {
             <span className="student-stat-box__value">
               {totalCompleted} of {totalSegments}
             </span>
-            <span className="student-stat-box__hint">Across all enrolled courses</span>
+            <span className="student-stat-box__hint">
+              Across {coursesStarted} {coursesStarted === 1 ? 'course' : 'courses'} started
+            </span>
           </div>
 
           <div className="student-stat-box">
@@ -208,38 +299,47 @@ export default function Progress() {
 
         <section className="student-section" aria-labelledby="course-completion-heading">
           <h2 id="course-completion-heading" className="student-h2">
-            Course Completion
+            Course Progress
           </h2>
 
-          {completedCourses.length === 0 ? (
-            <p className="student-subtitle">No courses completed yet.</p>
+          {courseSummaries.length === 0 ? (
+            <p className="student-subtitle">
+              Your course progress will appear here when you start learning.
+            </p>
           ) : (
             <div className="student-course-list">
-              {completedCourses.map((course) => {
-                const { completedCount, totalCount } = getCourseProgress(
-                  course,
-                  state.completedSegmentIds
-                );
-
-                return (
-                  <div key={course.id} className="student-progress-course-row">
-                    <div>
-                      <div className="student-course-row-card__title">{course.title}</div>
-                      <div className="student-course-row-card__count">
-                        {completedCount} of {totalCount} complete (100%)
-                      </div>
+              {courseSummaries.map((course) => (
+                <div key={course.id} className="student-progress-course-row">
+                  <div style={{ flex: 1 }}>
+                    <div className="student-course-row-card__title">{course.title}</div>
+                    <div className="student-course-row-card__count">
+                      {course.completedCount} of {course.totalCount} segments complete ({course.percent}%) · {course.statusLabel}
                     </div>
-
-                    <button
-                      type="button"
-                      className="student-ghost-btn student-ghost-btn--sm"
-                      onClick={() => navigate(`/courses/${course.id}`)}
+                    <div
+                      className="student-linear-bar"
+                      style={{ marginTop: '0.5rem' }}
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={course.totalCount}
+                      aria-valuenow={course.completedCount}
+                      aria-label={`${course.title} progress`}
                     >
-                      Review ▸
-                    </button>
+                      <div
+                        className="student-linear-bar__fill"
+                        style={{ width: `${course.percent}%` }}
+                      />
+                    </div>
                   </div>
-                );
-              })}
+
+                  <button
+                    type="button"
+                    className="student-ghost-btn student-ghost-btn--sm"
+                    onClick={() => navigate(`/courses/${course.id}`)}
+                  >
+                    {course.percent === 100 ? 'Review ▸' : 'Open ▸'}
+                  </button>
+                </div>
+              ))}
             </div>
           )}
         </section>

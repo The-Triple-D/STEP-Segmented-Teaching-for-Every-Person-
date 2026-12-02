@@ -1,22 +1,51 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { COURSES, getCourseProgress, getStudentState } from '../context/studentStore';
+import { useAuth } from '../context/useAuth.js';
+import {
+  getActiveCourses,
+  getCourseProgress,
+  getStudentState,
+  syncCoursesFromBackend,
+  syncProgressFromBackend
+} from '../context/studentStore';
 
 export default function CourseList() {
   const navigate = useNavigate();
-  const [state] = useState(() => getStudentState());
+  const { user } = useAuth();
+  const [state, setState] = useState(() => getStudentState());
+  const [courses, setCourses] = useState(() => getActiveCourses());
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('ALL');
 
-  const filteredCourses = COURSES.filter((course) => {
+  useEffect(() => {
+    const controller = new AbortController();
+
+    syncCoursesFromBackend(controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setCourses(loaded);
+      })
+      .catch(() => {});
+
+    if (user?.id && user?.isStudent) {
+      syncProgressFromBackend(user.id, controller.signal)
+        .then(({ state: nextState }) => {
+          if (!controller.signal.aborted) setState(nextState);
+        })
+        .catch(() => {});
+    }
+
+    return () => controller.abort();
+  }, [user?.id, user?.isStudent]);
+
+  const filteredCourses = courses.filter((course) => {
     const matchesSearch =
       course.title.toLowerCase().includes(query.toLowerCase()) ||
-      course.instructor.toLowerCase().includes(query.toLowerCase());
+      (course.instructor || '').toLowerCase().includes(query.toLowerCase());
     if (!matchesSearch) return false;
 
     const { completedCount, totalCount } = getCourseProgress(course, state.completedSegmentIds);
-    if (filter === 'COMPLETED') return completedCount === totalCount;
-    if (filter === 'IN_PROGRESS') return completedCount < totalCount;
+    if (filter === 'COMPLETED') return totalCount > 0 && completedCount === totalCount;
+    if (filter === 'IN_PROGRESS') return totalCount === 0 || completedCount < totalCount;
     return true;
   });
 
@@ -59,7 +88,7 @@ export default function CourseList() {
 
         {filteredCourses.length === 0 ? (
           <div className="student-empty-box">
-            No matching courses found — try clearing your search filter.
+            No matching courses found.
           </div>
         ) : (
           <div className="student-course-list">

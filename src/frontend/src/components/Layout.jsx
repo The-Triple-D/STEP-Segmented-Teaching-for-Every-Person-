@@ -4,20 +4,20 @@ import StepLogo from './StepLogo.jsx'
 import ThemeToggle from './ThemeToggle.jsx'
 import { useAuth } from '../context/useAuth.js'
 import {
-  COURSES,
   findCourseAndSegment,
-  getModuleProgress,
-  getStudentState,
+  getActiveCourses,
 } from '../context/studentStore'
 import {
-  findCourseAndModule,
+  findCourseAndLesson,
   getInstructorCourses,
 } from '../context/instructorStore'
 import '../styles/student.css'
 
 function getTopbarHeader(pathname, user) {
   const isInstructor =
-    user?.role?.toUpperCase() === 'INSTRUCTOR' || pathname.startsWith('/instructor')
+    user?.isInstructor ||
+    user?.role?.toUpperCase() === 'INSTRUCTOR' ||
+    pathname.startsWith('/instructor')
 
   if (isInstructor) {
     if (pathname === '/dashboard' || pathname === '/instructor/dashboard') {
@@ -29,22 +29,18 @@ function getTopbarHeader(pathname, user) {
     const courses = getInstructorCourses()
 
     if (pathname.endsWith('/upload')) {
-      const courseId = pathname.split('/')[3]
-      const active = courses.find((c) => c.id === courseId) || courses[0]
       return {
-        title: `Upload & Auto-Chunk`,
-      
+        title: 'Upload & Auto-Chunk',
       }
     }
 
     if (pathname.endsWith('/edit')) {
       const parts = pathname.split('/')
       const courseId = parts[3]
-      const moduleId = parts[5]
-      const { course, module } = findCourseAndModule(courseId, moduleId)
+      const lessonId = parts[5]
+      const { lesson } = findCourseAndLesson(courseId, lessonId)
       return {
-        title: `Review & Edit: ${module?.title || 'Module'}`,
-    
+        title: `Review & Edit: ${lesson?.title || 'Lesson'}`,
       }
     }
 
@@ -52,20 +48,16 @@ function getTopbarHeader(pathname, user) {
       const courseId = pathname.split('/')[3]
       const active = courses.find((c) => c.id === courseId) || courses[0]
       return {
-        title: active?.title || 'Course Modules',
+        title: active?.title || 'Course Lessons',
       }
     }
 
     if (pathname.startsWith('/instructor/analytics')) {
-      const courseId = pathname.split('/')[3]
-      const active = courses.find((c) => c.id === courseId) || courses[0]
       return {
-        title: `Drop-Off Dashboard`,
+        title: 'Drop-Off Dashboard',
       }
     }
   }
-
-  const state = getStudentState()
 
   if (pathname === '/dashboard') {
     return {
@@ -82,45 +74,40 @@ function getTopbarHeader(pathname, user) {
   if (pathname.startsWith('/courses/')) {
     const parts = pathname.split('/').filter(Boolean)
     const courseId = parts[1]
-    const moduleId = parts[3]
-    const course = COURSES.find((c) => c.id === courseId) || COURSES[0]
+    const lessonId = parts[3]
+    const activeCourses = getActiveCourses()
+    const course = activeCourses.find((c) => c.id === courseId) || activeCourses[0]
 
-    if (moduleId && Array.isArray(course.modules)) {
-      const mod = course.modules.find((m) => m.id === moduleId) || course.modules[0]
-      const { completedCount, totalCount } = getModuleProgress(
-        mod,
-        state.completedSegmentIds
-      )
+    if (lessonId && course) {
+      const list = course.lessons || course.modules || []
+      const mod = list.find((m) => m.id === lessonId) || list[0]
       return {
-        title: mod.title,
+        title: mod?.title || course.title || 'Lesson',
       }
     }
 
     return {
-      title: course.title,
+      title: course?.title || 'Course Lessons',
     }
   }
 
   if (pathname.startsWith('/lessons/')) {
     const segmentId = pathname.replace('/lessons/', '').split('/')[0]
-    const { course, module, segment } = findCourseAndSegment(segmentId)
-    const totalSegments = module?.segments?.length || 0
+    const { course, lesson } = findCourseAndSegment(segmentId)
     return {
-      title: module?.title || course.title,
+      title: lesson?.title || course?.title || 'Lesson',
     }
   }
 
   if (pathname === '/progress') {
     return {
       title: 'Your Learning Rhythm',
-      
     }
   }
 
   if (pathname === '/settings') {
     return {
       title: 'Accessibility Settings',
-      
     }
   }
 
@@ -142,7 +129,12 @@ export default function Layout() {
   const menuRef = useRef(null)
 
   const isInstructor =
-    user?.role?.toUpperCase() === 'INSTRUCTOR' || pathname.startsWith('/instructor')
+    user?.isInstructor ||
+    user?.role?.toUpperCase() === 'INSTRUCTOR' ||
+    pathname.startsWith('/instructor')
+
+  const instructorCourses = isInstructor ? getInstructorCourses() : []
+  const defaultUploadCourseId = instructorCourses[0]?.id || 'default'
 
   const headerInfo = getTopbarHeader(pathname, user)
 
@@ -214,7 +206,7 @@ export default function Layout() {
               </NavLink>
 
               <NavLink
-                to="/instructor/courses/psych-101/upload"
+                to={`/instructor/courses/${defaultUploadCourseId}/upload`}
                 className={() =>
                   `app-sidebar__link ${
                     pathname.endsWith('/upload') ? 'app-sidebar__link--active' : ''
@@ -229,17 +221,17 @@ export default function Layout() {
               </NavLink>
 
               <NavLink
-                  to="/instructor/analytics"
-                  className={({ isActive }) =>
-                    `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
-                  }
-                >
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                    <path d="M4 19h16" strokeLinecap="round" />
-                    <path d="M7 15v-4M12 15V7M17 15v-6" strokeLinecap="round" />
-                  </svg>
-                  <span>Analytics</span>
-                </NavLink>
+                to="/instructor/analytics"
+                className={({ isActive }) =>
+                  `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
+                }
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path d="M4 19h16" strokeLinecap="round" />
+                  <path d="M7 15v-4M12 15V7M17 15v-6" strokeLinecap="round" />
+                </svg>
+                <span>Analytics</span>
+              </NavLink>
 
               <NavLink
                 to="/settings"
@@ -324,7 +316,9 @@ export default function Layout() {
               <h1 id="page-title" className="app-topbar__title">
                 {headerInfo.title}
               </h1>
-              <p className="app-topbar__subtitle">{headerInfo.subtitle}</p>
+              {headerInfo.subtitle && (
+                <p className="app-topbar__subtitle">{headerInfo.subtitle}</p>
+              )}
             </div>
           ) : (
             <div className="app-topbar__spacer" />

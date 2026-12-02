@@ -1681,3 +1681,40 @@ html:root[data-contrast='high'] .student-feedback-banner--right {
     flex-wrap: wrap;
   }
 }
+
+/* Dashboard Streak & Badge Metric Icons */
+.student-metric-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.student-metric-icon {
+  flex-shrink: 0;
+  color: #94a3b8;
+  fill: none;
+}
+
+html[data-theme='dark'] .student-metric-icon {
+  color: #64748b;
+}
+
+.student-metric-icon--streak-active {
+  color: #ea580c;
+  fill: #fb923c;
+}
+
+.student-metric-icon--badge-active {
+  color: #d97706;
+  fill: #fbbf24;
+}
+
+html[data-theme='dark'] .student-metric-icon--streak-active {
+  color: #fb923c;
+  fill: #ea580c;
+}
+
+html[data-theme='dark'] .student-metric-icon--badge-active {
+  color: #fbbf24;
+  fill: #f59e0b;
+}

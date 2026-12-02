@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  COURSES,
-  getModuleProgress,
+  getActiveCourses,
+  getLessonProgress,
   getStudentState,
-  updateStudentState
+  syncCoursesFromBackend,
+  updateStudentState,
 } from '../context/studentStore';
 import '../styles/student.css';
 
@@ -13,16 +14,27 @@ export default function LessonList() {
   const navigate = useNavigate();
 
   const [studentState, setStudentState] = useState(() => getStudentState());
+  const [courses, setCourses] = useState(() => getActiveCourses());
+  const [loading, setLoading] = useState(() => getActiveCourses().length === 0);
   const [expandedId, setExpandedId] = useState(null);
 
   // Flashcards Modal State
-  const [flashcardModal, setFlashcardModal] = useState(null); // { segmentTitle, cards }
+  const [flashcardModal, setFlashcardModal] = useState(null);
   const [cardIndex, setCardIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
 
-  const course = COURSES.find((c) => c.id === courseId) || COURSES[0];
-  const modules = Array.isArray(course.modules) ? course.modules : [];
-  const activeModule = modules.find((m) => m.id === moduleId) || modules[0];
+  useEffect(() => {
+    const controller = new AbortController();
+    syncCoursesFromBackend(controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setCourses(loaded);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (!flashcardModal) return undefined;
@@ -44,22 +56,38 @@ export default function LessonList() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [flashcardModal]);
 
-  if (!activeModule) {
+  const course = courses.find((c) => c.id === courseId) || courses[0];
+  const lessons = course?.lessons || course?.modules || [];
+  const activeLesson = lessons.find((m) => m.id === moduleId) || lessons[0];
+
+  if (loading && !activeLesson) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-empty-box" role="status">
+            Loading lesson segments...
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!course || !activeLesson) {
     return (
       <div className="student-page">
         <main id="main-content" className="student-container" tabIndex={-1}>
           <Link to="/courses" className="student-back-link">
             ◂ Back to My Courses
           </Link>
-          <p className="student-subtitle">No modules found for this course.</p>
+          <p className="student-subtitle">No lessons found for this course.</p>
         </main>
       </div>
     );
   }
 
-  const segments = activeModule.segments || [];
-  const { completedCount, totalCount } = getModuleProgress(
-    activeModule,
+  const segments = activeLesson.segments || [];
+  const { completedCount, totalCount } = getLessonProgress(
+    activeLesson,
     studentState.completedSegmentIds
   );
 
@@ -75,8 +103,8 @@ export default function LessonList() {
       resume: {
         ...prev.resume,
         courseId: course.id,
-        segmentId
-      }
+        segmentId,
+      },
     }));
     setStudentState(updated);
     navigate(`/lessons/${segmentId}`);
@@ -90,14 +118,14 @@ export default function LessonList() {
         : [
             {
               front: seg.title,
-              back: seg.conciseText || seg.text
-            }
+              back: seg.conciseText || seg.text,
+            },
           ];
     setCardIndex(0);
     setIsFlipped(false);
     setFlashcardModal({
       segmentTitle: seg.title,
-      cards
+      cards,
     });
   };
 
@@ -108,45 +136,47 @@ export default function LessonList() {
       <main id="main-content" className="student-container" tabIndex={-1}>
         <div className="student-breadcrumb-bar">
           <Link to={`/courses/${course.id}`} className="student-back-link">
-            ◂ Back to {course.title} Modules
+            ◂ Back to {course.title} Lessons
           </Link>
           <span className="student-step-counter">
             {completedCount} of {totalCount} segments complete
           </span>
         </div>
 
-        {/* All-segments Progress Ribbon */}
-        <section className="student-ribbon-box" aria-label="Module progress ribbon">
-          <div className="student-ribbon" role="list">
-            {segments.map((seg) => {
-              const isDone = studentState.completedSegmentIds.includes(seg.id);
-              const isCurrent = seg.id === currentSegmentId;
-              return (
-                <button
-                  key={seg.id}
-                  type="button"
-                  role="listitem"
-                  className={`student-ribbon__chip ${
-                    isDone
-                      ? 'student-ribbon__chip--done'
-                      : isCurrent
-                      ? 'student-ribbon__chip--current'
-                      : ''
-                  }`}
-                  aria-label={`Segment ${seg.number}: ${seg.title} (${
-                    isDone ? 'completed' : isCurrent ? 'current' : 'upcoming'
-                  })`}
-                  onClick={() => navigate(`/lessons/${seg.id}`)}
-                >
-                  {isDone ? '✓' : seg.number}
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        {/* All-segments Progress Ribbon (only shown for multi-segment lessons) */}
+        {segments.length > 1 && (
+          <section className="student-ribbon-box" aria-label="Lesson progress ribbon">
+            <div className="student-ribbon" role="list">
+              {segments.map((seg) => {
+                const isDone = studentState.completedSegmentIds.includes(seg.id);
+                const isCurrent = seg.id === currentSegmentId;
+                return (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    role="listitem"
+                    className={`student-ribbon__chip ${
+                      isDone
+                        ? 'student-ribbon__chip--done'
+                        : isCurrent
+                        ? 'student-ribbon__chip--current'
+                        : ''
+                    }`}
+                    aria-label={`Segment ${seg.number}: ${seg.title} (${
+                      isDone ? 'completed' : isCurrent ? 'current' : 'upcoming'
+                    })`}
+                    onClick={() => navigate(`/lessons/${seg.id}`)}
+                  >
+                    {isDone ? '✓' : seg.number}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Segment Rows */}
-        <section className="student-segment-list" aria-label="Module segments">
+        <section className="student-segment-list" aria-label="Lesson segments">
           {segments.map((seg) => {
             const isDone = studentState.completedSegmentIds.includes(seg.id);
             const isCurrent = seg.id === currentSegmentId;
@@ -258,7 +288,7 @@ export default function LessonList() {
         </section>
       </main>
 
-      {/* PDF Flashcards Modal Dialog */}
+      {/* Flashcards Modal Dialog */}
       {flashcardModal && activeCard && (
         <div
           className="student-modal-backdrop"
@@ -292,7 +322,6 @@ export default function LessonList() {
               </button>
             </div>
 
-            {/* Progress Dots */}
             {flashcardModal.cards.length > 1 && (
               <div className="student-flashcard-dots" role="tablist" aria-label="Select flashcard">
                 {flashcardModal.cards.map((_, idx) => (
@@ -314,7 +343,6 @@ export default function LessonList() {
               </div>
             )}
 
-            {/* Index Card Surface */}
             <div
               className={`student-flashcard-face ${
                 isFlipped ? 'student-flashcard-face--back' : ''
@@ -350,7 +378,6 @@ export default function LessonList() {
               </div>
             </div>
 
-            {/* Footer Navigation */}
             <div className="student-modal-card__footer">
               <button
                 type="button"
