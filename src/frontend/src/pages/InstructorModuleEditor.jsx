@@ -135,7 +135,7 @@ export default function InstructorModuleEditor() {
     setErrorMessage('');
     try {
       await updateLessonSegments(course.id, lesson.id, segments, lessonStatus);
-      setToastMessage('Draft changes saved to MySQL.');
+      setToastMessage('Draft changes saved.');
     } catch (err) {
       setErrorMessage(err.message || 'Could not save changes.');
     } finally {
