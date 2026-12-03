@@ -726,7 +726,7 @@ export default function InstructorUpload() {
             className="student-feedback-banner student-feedback-banner--right"
             style={{ marginBottom: '1rem' }}
           >
-            <strong>Saved:</strong> {published.courseName} — {published.lessonTitle} (
+            <strong>Saved:</strong> {published.courseName} - {published.lessonTitle} (
             {published.segmentCount} segments, ~{published.totalMinutes} min).{' '}
             <Link
               to={`/instructor/courses/${published.courseId}/modules/${published.lessonId}/edit`}
