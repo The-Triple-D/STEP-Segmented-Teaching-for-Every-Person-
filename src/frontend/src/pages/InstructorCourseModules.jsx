@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
 import {
@@ -102,7 +102,7 @@ export default function InstructorCourseModules() {
         </div>
 
         <div className="student-section__header">
-          <h1 className="student-h2">{course.title} — Lessons</h1>
+          <h1 className="student-h2">{course.title} - Lessons</h1>
         </div>
 
         {lessons.length === 0 ? (

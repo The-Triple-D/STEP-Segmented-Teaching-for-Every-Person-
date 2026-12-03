@@ -291,10 +291,8 @@ public class SegmentService {
         return saveReviewedSegments(lessonId, drafts, rawText, false);
     }
 
-    /**
-     * Generates a valid WebVTT (.vtt) caption file for a lesson from its saved segments
-     * or stored transcript cues so HTML5 <video> <track kind="captions" default /> works out of the box.
-     */
+
+
     public String buildLessonWebVtt(String lessonId) {
         if (!lessonRepository.existsById(lessonId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Lesson " + lessonId + " does not exist");

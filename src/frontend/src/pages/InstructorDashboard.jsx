@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
 import {
@@ -7,22 +7,20 @@ import {
 } from '../context/instructorStore';
 import '../styles/instructor.css';
 
-export default function InstructorDashboard() {
+function InstructorDashboardContent({ userId }) {
   const navigate = useNavigate();
-  const { user } = useAuth();
   const [courses, setCourses] = useState(() => getInstructorCourses());
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => getInstructorCourses().length === 0);
   const [error, setError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError('');
 
-    syncInstructorCoursesFromBackend(user?.id, controller.signal)
+    syncInstructorCoursesFromBackend(userId, controller.signal)
       .then((loaded) => {
         if (!controller.signal.aborted) {
           setCourses(loaded);
+          setError('');
         }
       })
       .catch((err) => {
@@ -35,7 +33,7 @@ export default function InstructorDashboard() {
       });
 
     return () => controller.abort();
-  }, [user?.id]);
+  }, [userId]);
 
   const primaryCourse = courses[0];
 
@@ -167,4 +165,9 @@ export default function InstructorDashboard() {
       </main>
     </div>
   );
+}
+
+export default function InstructorDashboard() {
+  const { user } = useAuth();
+  return <InstructorDashboardContent key={user?.id || 'anon'} userId={user?.id} />;
 }

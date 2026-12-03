@@ -43,7 +43,7 @@ public class LessonFormatEntity {
     public String getId() { 
         return id; 
     }
-    
+
     public void setId(String id) { 
         this.id = id; 
     }
@@ -51,7 +51,7 @@ public class LessonFormatEntity {
     public LessonEntity getLesson() { 
         return lesson; 
     }
-    
+
     public void setLesson(LessonEntity lesson) { 
         this.lesson = lesson; 
     }
@@ -59,7 +59,7 @@ public class LessonFormatEntity {
     public FormatKind getFormatKind() { 
         return formatKind; 
     }
-    
+
     public void setFormatKind(FormatKind formatKind) { 
         this.formatKind = formatKind; 
     }
@@ -67,7 +67,7 @@ public class LessonFormatEntity {
     public String getContent() { 
         return content; 
     }
-    
+
     public void setContent(String content) { 
         this.content = content; 
     }
@@ -75,7 +75,7 @@ public class LessonFormatEntity {
     public String getFileUrl() { 
         return fileUrl; 
     }
-    
+
     public void setFileUrl(String fileUrl) { 
         this.fileUrl = fileUrl; 
     }

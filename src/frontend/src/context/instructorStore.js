@@ -11,6 +11,62 @@ export { countWords, estimateMinutes };
 
 const INITIAL_INSTRUCTOR_COURSES = [];
 
+function deriveSegmentTitle(text, index) {
+  const firstLine = String(text || '')
+    .split(/\r?\n/)[0]
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!firstLine) {
+    return `Part ${index + 1}`;
+  }
+
+  const firstSentence = (firstLine.match(/^[^.!?]+/)?.[0] || firstLine).trim();
+  if (firstSentence.length <= 48) {
+    return firstSentence;
+  }
+
+  const cut = firstSentence.slice(0, 48);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${(lastSpace > 20 ? cut.slice(0, lastSpace) : cut).trim()}...`;
+}
+
+function normalizeSegmentTitle(seg, index) {
+  const number = seg?.number ?? index + 1;
+  const rawTitle = String(seg?.title || '').trim();
+  const isGeneric =
+    !rawTitle || rawTitle.toLowerCase() === `segment ${number}`.toLowerCase();
+
+  return {
+    ...seg,
+    number,
+    title: isGeneric ? deriveSegmentTitle(seg?.text, index) : rawTitle,
+  };
+}
+
+function normalizeCourses(courses) {
+  if (!Array.isArray(courses)) return INITIAL_INSTRUCTOR_COURSES;
+
+  return courses.map((course) => {
+    const rawLessons = course?.lessons || course?.modules || [];
+    const normalizedLessons = rawLessons.map((lesson) => {
+      const normalizedSegments = (lesson?.segments || []).map((seg, idx) =>
+        normalizeSegmentTitle(seg, idx)
+      );
+      return {
+        ...lesson,
+        segments: normalizedSegments,
+      };
+    });
+
+    return {
+      ...course,
+      lessons: normalizedLessons,
+      modules: normalizedLessons,
+    };
+  });
+}
+
 export function evaluateSegmentChecklist(segment) {
   const captionsPresent = Boolean(segment?.hasCaptions);
   const altTextAdded = Boolean(segment?.visualAltText?.trim());
@@ -32,25 +88,25 @@ export function getInstructorCourses() {
     const raw = localStorage.getItem(INSTRUCTOR_STORAGE_KEY);
     if (!raw) return INITIAL_INSTRUCTOR_COURSES;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : INITIAL_INSTRUCTOR_COURSES;
+    return normalizeCourses(parsed);
   } catch {
     return INITIAL_INSTRUCTOR_COURSES;
   }
 }
 
 export function saveInstructorCourses(courses) {
+  const normalized = normalizeCourses(courses);
   try {
-    localStorage.setItem(INSTRUCTOR_STORAGE_KEY, JSON.stringify(courses));
+    localStorage.setItem(INSTRUCTOR_STORAGE_KEY, JSON.stringify(normalized));
   } catch {
-    return courses;
+    return normalized;
   }
-  return courses;
+  return normalized;
 }
 
 export async function syncInstructorCoursesFromBackend(userId, signal) {
   const courses = await fetchInstructorCoursesFromBackend(userId, signal);
-  saveInstructorCourses(courses);
-  return courses;
+  return saveInstructorCourses(courses);
 }
 
 export function findCourseAndLesson(courseId, lessonId) {
@@ -66,6 +122,9 @@ export const findCourseAndModule = findCourseAndLesson;
 export async function updateLessonSegments(courseId, lessonId, nextSegments, nextStatus) {
   const courses = getInstructorCourses();
   let targetLesson = null;
+  const normalizedSegments = (nextSegments || []).map((seg, idx) =>
+    normalizeSegmentTitle(seg, idx)
+  );
 
   const nextCourses = courses.map((course) => {
     if (course.id !== courseId) return course;
@@ -74,7 +133,7 @@ export async function updateLessonSegments(courseId, lessonId, nextSegments, nex
       if (mod.id !== lessonId) return mod;
       targetLesson = {
         ...mod,
-        segments: nextSegments,
+        segments: normalizedSegments,
         status: nextStatus || mod.status,
       };
       return targetLesson;
@@ -89,7 +148,11 @@ export async function updateLessonSegments(courseId, lessonId, nextSegments, nex
   saveInstructorCourses(nextCourses);
 
   if (targetLesson) {
-    await saveLessonEditsToBackend(targetLesson, nextSegments, nextStatus || targetLesson.status);
+    await saveLessonEditsToBackend(
+      targetLesson,
+      normalizedSegments,
+      nextStatus || targetLesson.status
+    );
   }
 
   return nextCourses;

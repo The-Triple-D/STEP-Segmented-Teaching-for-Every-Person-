@@ -1,4 +1,4 @@
-const COURSE_API = 'http://localhost:8080/course/api';
+﻿const COURSE_API = 'http://localhost:8080/course/api';
 const LESSON_API = 'http://localhost:8080/lesson/api';
 const SEGMENT_API = 'http://localhost:8080/segment/api';
 const CHECKIN_API = 'http://localhost:8080/checkin/api';
@@ -24,9 +24,7 @@ export function setCachedCourses(courses) {
     if (Array.isArray(courses) && courses.length > 0) {
       localStorage.setItem(CACHED_COURSES_KEY, JSON.stringify(courses));
     }
-  } catch {
-    // ignore storage quota errors
-  }
+  } catch (err) { void err; }
 }
 
 function buildKeyPointsFromText(text) {
@@ -52,7 +50,7 @@ function mapCheckIn(q, fallbackTitle) {
       ],
       correctIndex: 0,
       answerIndex: 0,
-      explanation: `Correct — reviewing "${fallbackTitle}" reinforces the main concept.`,
+      explanation: `Correct â€” reviewing "${fallbackTitle}" reinforces the main concept.`,
     };
   }
 

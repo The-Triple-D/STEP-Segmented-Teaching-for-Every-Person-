@@ -30,7 +30,7 @@ function getTopbarHeader(pathname, user) {
 
     if (pathname.endsWith('/upload')) {
       return {
-        title: 'Upload & Auto-Chunk',
+        title: 'Instructor Auto-Chunk',
       }
     }
 
@@ -40,7 +40,7 @@ function getTopbarHeader(pathname, user) {
       const lessonId = parts[5]
       const { lesson } = findCourseAndLesson(courseId, lessonId)
       return {
-        title: `Review & Edit: ${lesson?.title || 'Lesson'}`,
+        title: `Instructor Review & Edit: ${lesson?.title || 'Lesson'}`,
       }
     }
 
@@ -54,7 +54,7 @@ function getTopbarHeader(pathname, user) {
 
     if (pathname.startsWith('/instructor/analytics')) {
       return {
-        title: 'Drop-Off Dashboard',
+        title: 'Instructor Drop-Off',
       }
     }
   }
@@ -67,7 +67,7 @@ function getTopbarHeader(pathname, user) {
 
   if (pathname === '/courses') {
     return {
-      title: 'My Courses',
+      title: 'Student Courses',
     }
   }
 
@@ -101,7 +101,7 @@ function getTopbarHeader(pathname, user) {
 
   if (pathname === '/progress') {
     return {
-      title: 'Your Learning Rhythm',
+      title: 'Student Progress',
     }
   }
 
@@ -114,7 +114,6 @@ function getTopbarHeader(pathname, user) {
   if (pathname === '/account') {
     return {
       title: 'Edit Account',
-      subtitle: `Role: ${user?.role ? user.role.toUpperCase() : 'USER'}`,
     }
   }
 
@@ -137,6 +136,12 @@ export default function Layout() {
   const defaultUploadCourseId = instructorCourses[0]?.id || 'default'
 
   const headerInfo = getTopbarHeader(pathname, user)
+
+  useEffect(() => {
+    document.title = headerInfo?.title
+      ? `STEP ${headerInfo.title}`
+      : 'STEP Segmented Teaching for Every Person'
+  }, [headerInfo?.title, pathname])
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
@@ -207,9 +212,9 @@ export default function Layout() {
 
               <NavLink
                 to={`/instructor/courses/${defaultUploadCourseId}/upload`}
-                className={() =>
+                className={({ isActive }) =>
                   `app-sidebar__link ${
-                    pathname.endsWith('/upload') ? 'app-sidebar__link--active' : ''
+                    isActive || pathname.endsWith('/upload') ? 'app-sidebar__link--active' : ''
                   }`
                 }
               >
@@ -250,6 +255,7 @@ export default function Layout() {
             <nav className="app-sidebar__nav" aria-label="Main navigation">
               <NavLink
                 to="/dashboard"
+                end
                 className={({ isActive }) =>
                   `app-sidebar__link ${isActive ? 'app-sidebar__link--active' : ''}`
                 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 
 const KEY = 'step_theme'
 
@@ -6,9 +6,7 @@ function getInitialTheme() {
   try {
     const saved = localStorage.getItem(KEY)
     if (saved === 'light' || saved === 'dark') return saved
-  } catch {
-    // ignore storage errors
-  }
+  } catch (err) { void err; }
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
@@ -19,9 +17,7 @@ export default function ThemeToggle({ inline = false }) {
     document.documentElement.dataset.theme = theme
     try {
       localStorage.setItem(KEY, theme)
-    } catch {
-      // ignore storage errors
-    }
+    } catch (err) { void err; }
   }, [theme])
 
   const containerStyle = inline
