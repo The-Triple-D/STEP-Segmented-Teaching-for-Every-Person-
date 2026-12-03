@@ -111,7 +111,6 @@ export function getStudentState() {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) {
-      localStorage.setItem(key, JSON.stringify(DEFAULT_STATE));
       return { ...DEFAULT_STATE };
     }
     const parsed = { ...DEFAULT_STATE, ...JSON.parse(raw) };

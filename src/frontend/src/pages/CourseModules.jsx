@@ -1,30 +1,77 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../context/useAuth.js';
 import {
   getActiveCourses,
   getModuleProgress,
   getStudentState,
-  syncCoursesFromBackend
+  syncCoursesFromBackend,
+  syncProgressFromBackend,
 } from '../context/studentStore';
 
 export default function CourseModules() {
   const { courseId } = useParams();
   const navigate = useNavigate();
-  const [state] = useState(() => getStudentState());
+  const { user } = useAuth();
+  const [state, setState] = useState(() => getStudentState());
   const [courses, setCourses] = useState(() => getActiveCourses());
+  const [loading, setLoading] = useState(() => getActiveCourses().length === 0);
 
   useEffect(() => {
     const controller = new AbortController();
-    syncCoursesFromBackend(controller.signal)
-      .then((loaded) => {
-        if (!controller.signal.aborted) setCourses(loaded);
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
 
-  const course = courses.find((c) => c.id === courseId) || courses[0];
+    const tasks = [
+      syncCoursesFromBackend(controller.signal).then((loaded) => {
+        if (!controller.signal.aborted) setCourses(loaded);
+      }),
+    ];
+
+    if (user?.id && user?.isStudent) {
+      tasks.push(
+        syncProgressFromBackend(user.id, controller.signal).then(({ state: nextState }) => {
+          if (!controller.signal.aborted) setState(nextState);
+        })
+      );
+    }
+
+    Promise.allSettled(tasks).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+
+    return () => controller.abort();
+  }, [user?.id, user?.isStudent]);
+
+  const course = courses.find((c) => c.id === courseId);
   const lessons = course?.lessons || course?.modules || [];
+
+  if (loading && !course) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-empty-box" role="status">
+            Loading course lessons...
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!course) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-breadcrumb-bar">
+            <Link to="/courses" className="student-back-link">
+              ◂ Back to My Courses
+            </Link>
+          </div>
+          <div className="student-empty-box">
+            No course found.
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="student-page">
@@ -38,7 +85,7 @@ export default function CourseModules() {
           </span>
         </div>
 
-        <section className="student-section" aria-label={`${course?.title} lessons`}>
+        <section className="student-section" aria-label={`${course.title} lessons`}>
           {lessons.length === 0 ? (
             <div className="student-empty-box">
               No lessons have been published for this course yet.

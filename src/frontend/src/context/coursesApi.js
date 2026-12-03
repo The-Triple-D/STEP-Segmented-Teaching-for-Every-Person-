@@ -1,9 +1,10 @@
-const COURSE_API = 'http://localhost:8080/course/api';
+﻿const COURSE_API = 'http://localhost:8080/course/api';
 const LESSON_API = 'http://localhost:8080/lesson/api';
 const SEGMENT_API = 'http://localhost:8080/segment/api';
 const CHECKIN_API = 'http://localhost:8080/checkin/api';
 const INSTRUCTOR_API = 'http://localhost:8080/instructor/api';
 const USER_API = 'http://localhost:8080/user/api';
+const FORMAT_API = 'http://localhost:8080/lessonformat/api';
 
 const CACHED_COURSES_KEY = 'step_live_courses_cache_v1';
 
@@ -23,9 +24,7 @@ export function setCachedCourses(courses) {
     if (Array.isArray(courses) && courses.length > 0) {
       localStorage.setItem(CACHED_COURSES_KEY, JSON.stringify(courses));
     }
-  } catch {
-    // ignore storage quota errors
-  }
+  } catch (err) { void err; }
 }
 
 function buildKeyPointsFromText(text) {
@@ -51,7 +50,7 @@ function mapCheckIn(q, fallbackTitle) {
       ],
       correctIndex: 0,
       answerIndex: 0,
-      explanation: `Correct — reviewing "${fallbackTitle}" reinforces the main concept.`,
+      explanation: `Correct â€” reviewing "${fallbackTitle}" reinforces the main concept.`,
     };
   }
 
@@ -72,7 +71,7 @@ function mapCheckIn(q, fallbackTitle) {
 }
 
 export async function fetchStudentCoursesFromBackend(signal) {
-  const [coursesRes, lessonsRes, segmentsRes, checkInsRes, instructorsRes, usersRes] =
+  const [coursesRes, lessonsRes, segmentsRes, checkInsRes, instructorsRes, usersRes, formatsRes] =
     await Promise.all([
       fetch(`${COURSE_API}/getAllCourses`, { signal }),
       fetch(`${LESSON_API}/getAllLessons`, { signal }),
@@ -80,6 +79,7 @@ export async function fetchStudentCoursesFromBackend(signal) {
       fetch(`${CHECKIN_API}/getAllCheckIns`, { signal }),
       fetch(`${INSTRUCTOR_API}/getAllInstructors`, { signal }),
       fetch(`${USER_API}/getAllUsers`, { signal }),
+      fetch(`${FORMAT_API}/getAllFormats`, { signal }).catch(() => ({ ok: false })),
     ]);
 
   if (!coursesRes.ok) {
@@ -92,6 +92,18 @@ export async function fetchStudentCoursesFromBackend(signal) {
   const checkIns = checkInsRes.ok ? await checkInsRes.json() : [];
   const instructors = instructorsRes.ok ? await instructorsRes.json() : [];
   const users = usersRes.ok ? await usersRes.json() : [];
+  const formats = formatsRes.ok ? await formatsRes.json() : [];
+
+  const transcriptByLesson = new Map();
+  for (const fmt of Array.isArray(formats) ? formats : []) {
+    if (
+      fmt.lessonId &&
+      fmt.content &&
+      (fmt.formatKind === 'TRANSCRIPT' || !transcriptByLesson.has(fmt.lessonId))
+    ) {
+      transcriptByLesson.set(fmt.lessonId, fmt.content);
+    }
+  }
 
   const userMap = new Map(
     (Array.isArray(users) ? users : []).map((u) => [
@@ -143,6 +155,15 @@ export async function fetchStudentCoursesFromBackend(signal) {
         (a, b) => (a.orderIndex || 0) - (b.orderIndex || 0)
       );
 
+      const isVideoLesson = String(lesson.sourceType || '').toUpperCase() === 'VIDEO';
+      const rawSourceUrl = lesson.sourceUrl || '';
+      const resolvedVideoUrl =
+        rawSourceUrl.startsWith('http://') || rawSourceUrl.startsWith('https://')
+          ? rawSourceUrl
+          : rawSourceUrl.startsWith('/')
+            ? `http://localhost:8080${rawSourceUrl}`
+            : null;
+
       const mappedSegments = rawSegs.map((seg, sIdx) => {
         const rawText = String(seg.text || '').trim();
         const lines = rawText.split(/\n\n/);
@@ -167,7 +188,11 @@ export async function fetchStudentCoursesFromBackend(signal) {
           title,
           durationMin: seg.estimatedMinutes || 2,
           wordCount: seg.wordCount || 250,
-          formats: ['Read', 'Listen', 'Visual'],
+          startTime: seg.startTime ?? null,
+          endTime: seg.endTime ?? null,
+          formats: isVideoLesson
+            ? ['Watch', 'Read', 'Listen', 'Visual']
+            : ['Read', 'Listen', 'Visual'],
           keyPoints: buildKeyPointsFromText(bodyText),
           flashcards: [
             {
@@ -182,11 +207,19 @@ export async function fetchStudentCoursesFromBackend(signal) {
         };
       });
 
+      const fullTranscript =
+        transcriptByLesson.get(lesson.id) ||
+        mappedSegments.map((s) => s.text).join('\n\n');
+
       return {
         id: lesson.id,
         number: lIdx + 1,
         title: lesson.title,
         status: lesson.status,
+        sourceType: lesson.sourceType || 'PDF',
+        videoUrl: resolvedVideoUrl,
+        captionsVttUrl: `${SEGMENT_API}/lesson/${encodeURIComponent(lesson.id)}/captions.vtt`,
+        fullTranscript,
         segments: mappedSegments,
       };
     });

@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useAuth } from '../context/useAuth.js';
 import {
   getActiveCourses,
   getLessonProgress,
   getStudentState,
   syncCoursesFromBackend,
+  syncProgressFromBackend,
   updateStudentState,
 } from '../context/studentStore';
 import '../styles/student.css';
@@ -12,29 +14,40 @@ import '../styles/student.css';
 export default function LessonList() {
   const { courseId, moduleId } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [studentState, setStudentState] = useState(() => getStudentState());
   const [courses, setCourses] = useState(() => getActiveCourses());
   const [loading, setLoading] = useState(() => getActiveCourses().length === 0);
   const [expandedId, setExpandedId] = useState(null);
 
-  // Flashcards Modal State
   const [flashcardModal, setFlashcardModal] = useState(null);
   const [cardIndex, setCardIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
-    syncCoursesFromBackend(controller.signal)
-      .then((loaded) => {
+
+    const tasks = [
+      syncCoursesFromBackend(controller.signal).then((loaded) => {
         if (!controller.signal.aborted) setCourses(loaded);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
+      }),
+    ];
+
+    if (user?.id && user?.isStudent) {
+      tasks.push(
+        syncProgressFromBackend(user.id, controller.signal).then(({ state: nextState }) => {
+          if (!controller.signal.aborted) setStudentState(nextState);
+        })
+      );
+    }
+
+    Promise.allSettled(tasks).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+
     return () => controller.abort();
-  }, []);
+  }, [user?.id, user?.isStudent]);
 
   useEffect(() => {
     if (!flashcardModal) return undefined;
@@ -56,7 +69,7 @@ export default function LessonList() {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [flashcardModal]);
 
-  const course = courses.find((c) => c.id === courseId) || courses[0];
+  const course = courses.find((c) => c.id === courseId);
   const lessons = course?.lessons || course?.modules || [];
   const activeLesson = lessons.find((m) => m.id === moduleId) || lessons[0];
 
@@ -76,10 +89,14 @@ export default function LessonList() {
     return (
       <div className="student-page">
         <main id="main-content" className="student-container" tabIndex={-1}>
-          <Link to="/courses" className="student-back-link">
-            ◂ Back to My Courses
-          </Link>
-          <p className="student-subtitle">No lessons found for this course.</p>
+          <div className="student-breadcrumb-bar">
+            <Link to="/courses" className="student-back-link">
+              ◂ Back to My Courses
+            </Link>
+          </div>
+          <div className="student-empty-box">
+            No lessons found for this course.
+          </div>
         </main>
       </div>
     );
@@ -138,12 +155,13 @@ export default function LessonList() {
           <Link to={`/courses/${course.id}`} className="student-back-link">
             ◂ Back to {course.title} Lessons
           </Link>
-          <span className="student-step-counter">
-            {completedCount} of {totalCount} segments complete
-          </span>
+          {totalCount > 0 && (
+            <span className="student-step-counter">
+              {completedCount} of {totalCount} segments complete
+            </span>
+          )}
         </div>
 
-        {/* All-segments Progress Ribbon (only shown for multi-segment lessons) */}
         {segments.length > 1 && (
           <section className="student-ribbon-box" aria-label="Lesson progress ribbon">
             <div className="student-ribbon" role="list">
@@ -175,249 +193,242 @@ export default function LessonList() {
           </section>
         )}
 
-        {/* Segment Rows */}
-        <section className="student-segment-list" aria-label="Lesson segments">
-          {segments.map((seg) => {
-            const isDone = studentState.completedSegmentIds.includes(seg.id);
-            const isCurrent = seg.id === currentSegmentId;
-            const isExpanded = expandedId === seg.id;
-            const cardCount = Array.isArray(seg.flashcards) ? seg.flashcards.length : 0;
+        {segments.length === 0 ? (
+          <div className="student-empty-box">
+            No segments have been added to this lesson yet.
+          </div>
+        ) : (
+          <section className="student-segment-list" aria-label="Lesson segments">
+            {segments.map((seg) => {
+              const isDone = studentState.completedSegmentIds.includes(seg.id);
+              const isCurrent = seg.id === currentSegmentId;
+              const isExpanded = expandedId === seg.id;
+              const cardCount = Array.isArray(seg.flashcards) ? seg.flashcards.length : 0;
 
-            return (
-              <article
-                key={seg.id}
-                className={`student-segment-row ${
-                  isDone
-                    ? 'student-segment-row--done'
-                    : isCurrent
-                    ? 'student-segment-row--current'
-                    : ''
-                }`}
-              >
-                <div
-                  className="student-segment-row__header"
-                  onClick={() => setExpandedId(isExpanded ? null : seg.id)}
+              return (
+                <article
+                  key={seg.id}
+                  className={`student-segment-row ${
+                    isDone
+                      ? 'student-segment-row--done'
+                      : isCurrent
+                      ? 'student-segment-row--current'
+                      : ''
+                  }`}
                 >
-                  <div className="student-segment-row__left">
-                    <span
-                      className={`student-segment-badge ${
-                        isDone
-                          ? 'student-segment-badge--done'
-                          : isCurrent
-                          ? 'student-segment-badge--current'
-                          : ''
-                      }`}
-                      aria-hidden="true"
-                    >
-                      {isDone ? '✓' : seg.number}
-                    </span>
+                  <div
+                    className="student-segment-row__header"
+                    onClick={() => setExpandedId(isExpanded ? null : seg.id)}
+                  >
+                    <div className="student-segment-row__left">
+                      <span
+                        className={`student-segment-badge ${
+                          isDone
+                            ? 'student-segment-badge--done'
+                            : isCurrent
+                            ? 'student-segment-badge--current'
+                            : ''
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {isDone ? '✓' : seg.number}
+                      </span>
 
-                    <div>
-                      <div className="student-segment-row__title">{seg.title}</div>
-                      <div className="student-segment-row__meta">
-                        ~{seg.durationMin} min
+                      <div>
+                        <div className="student-segment-row__title">{seg.title}</div>
+                        <div className="student-segment-row__meta">
+                          ~{seg.durationMin} min
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="student-segment-row__right">
-                    <button
-                      type="button"
-                      className={
-                        isCurrent
-                          ? 'student-primary-btn student-primary-btn--sm'
-                          : 'student-soft-btn'
-                      }
-                      onClick={(e) => handleStartSegment(e, seg.id)}
-                    >
-                      {isDone ? 'Review' : 'Start'}
-                    </button>
-
-                    <button
-                      type="button"
-                      className="student-expand-btn"
-                      aria-expanded={isExpanded}
-                      aria-label={`Key points and extras for ${seg.title}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setExpandedId(isExpanded ? null : seg.id);
-                      }}
-                    >
-                      {isExpanded ? '▴' : '▾'}
-                    </button>
-                  </div>
-                </div>
-
-                {isExpanded && (
-                  <div className="student-segment-row__details">
-                    <div className="student-segment-row__kp-label">
-                      Key Points (click any point to expand details):
-                    </div>
-
-                    <div className="student-kp-list">
-                      {(seg.keyPoints || []).map((kp, i) => {
-                        const summary = typeof kp === 'string' ? kp : kp.summary;
-                        const detail = typeof kp === 'string' ? null : kp.detail;
-                        return (
-                          <details key={i} className="student-kp-item">
-                            <summary className="student-kp-item__summary">
-                              <span>{summary}</span>
-                            </summary>
-                            {detail && (
-                              <p className="student-kp-item__detail">{detail}</p>
-                            )}
-                          </details>
-                        );
-                      })}
-                    </div>
-
-                    <div className="student-segment-row__extras">
+                    <div className="student-segment-row__right">
                       <button
                         type="button"
-                        className="student-chip-btn student-chip-btn--xs"
-                        onClick={(e) => openFlashcards(e, seg)}
+                        className={
+                          isCurrent
+                            ? 'student-primary-btn student-primary-btn--sm'
+                            : 'student-soft-btn'
+                        }
+                        onClick={(e) => handleStartSegment(e, seg.id)}
                       >
-                        Flashcards ({cardCount})
+                        {isDone ? 'Review' : 'Start'}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="student-expand-btn"
+                        aria-expanded={isExpanded}
+                        aria-label={`Key points and extras for ${seg.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setExpandedId(isExpanded ? null : seg.id);
+                        }}
+                      >
+                        {isExpanded ? '▴' : '▾'}
                       </button>
                     </div>
                   </div>
-                )}
-              </article>
-            );
-          })}
-        </section>
-      </main>
 
-      {/* Flashcards Modal Dialog */}
-      {flashcardModal && activeCard && (
-        <div
-          className="student-modal-backdrop"
-          role="presentation"
-          onClick={() => setFlashcardModal(null)}
-        >
+                  {isExpanded && (
+                    <div className="student-segment-row__details">
+                      <div className="student-segment-row__kp-label">
+                        Key Points (click any point to expand details):
+                      </div>
+
+                      <div className="student-kp-list">
+                        {(seg.keyPoints || []).map((kp) => {
+                          const summary = typeof kp === 'string' ? kp : kp.summary;
+                          const detail = typeof kp === 'string' ? null : kp.detail;
+                          return (
+                            <details key={`${seg.id}-kp-${summary}`} className="student-kp-item">
+                              <summary className="student-kp-item__summary">
+                                <span>{summary}</span>
+                              </summary>
+                              {detail && (
+                                <p className="student-kp-item__detail">{detail}</p>
+                              )}
+                            </details>
+                          );
+                        })}
+                      </div>
+
+                      <div className="student-segment-row__extras">
+                        <button
+                          type="button"
+                          className="student-chip-btn student-chip-btn--xs"
+                          onClick={(e) => openFlashcards(e, seg)}
+                        >
+                          Flashcards{cardCount > 0 ? ` (${cardCount})` : ''}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </section>
+        )}
+
+        {flashcardModal && activeCard && (
           <div
-            className="student-modal-card"
             role="dialog"
             aria-modal="true"
             aria-labelledby="flashcard-modal-title"
-            onClick={(e) => e.stopPropagation()}
+            onClick={() => setFlashcardModal(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1000,
+              backgroundColor: 'rgba(15, 23, 42, 0.72)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '1.25rem',
+            }}
           >
-            <div className="student-modal-card__header">
-              <div>
-                <h2 id="flashcard-modal-title" className="student-h2">
-                  {flashcardModal.segmentTitle}
-                </h2>
-                <span className="student-modal-card__sub">
-                  Card {cardIndex + 1} of {flashcardModal.cards.length} · Click card to flip
-                </span>
-              </div>
-
-              <button
-                type="button"
-                className="student-modal-close"
-                aria-label="Close flashcards"
-                onClick={() => setFlashcardModal(null)}
-              >
-                ✕
-              </button>
-            </div>
-
-            {flashcardModal.cards.length > 1 && (
-              <div className="student-flashcard-dots" role="tablist" aria-label="Select flashcard">
-                {flashcardModal.cards.map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    role="tab"
-                    aria-selected={idx === cardIndex}
-                    aria-label={`Card ${idx + 1}`}
-                    className={`student-flashcard-dot ${
-                      idx === cardIndex ? 'student-flashcard-dot--active' : ''
-                    }`}
-                    onClick={() => {
-                      setIsFlipped(false);
-                      setCardIndex(idx);
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-
             <div
-              className={`student-flashcard-face ${
-                isFlipped ? 'student-flashcard-face--back' : ''
-              }`}
-              role="button"
-              tabIndex={0}
-              aria-label={
-                isFlipped
-                  ? 'Showing answer. Click to show question.'
-                  : 'Showing question. Click to show answer.'
-              }
-              onClick={() => setIsFlipped((f) => !f)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setIsFlipped((f) => !f);
-                }
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                maxWidth: '560px',
+                borderRadius: '18px',
+                padding: '1.5rem',
+                backgroundColor: 'var(--surface-glass, #ffffff)',
+                color: 'var(--page-text, #0f172a)',
+                border: '1px solid var(--surface-border, rgba(148, 163, 184, 0.25))',
+                boxShadow: '0 24px 48px rgba(0, 0, 0, 0.35)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '1.1rem',
               }}
             >
-              <div className="student-flashcard-face__top">
-                <span className="student-flashcard-pill">
-                  {isFlipped ? 'Answer' : 'Question'}
-                </span>
-                <span className="student-flashcard-hint">
-                  {isFlipped ? 'Show question' : 'Show answer'}
-                </span>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: '1rem',
+                }}
+              >
+                <div>
+                  <span className="student-eyebrow">
+                    Flashcard {cardIndex + 1} of {flashcardModal.cards.length}
+                  </span>
+                  <h2 id="flashcard-modal-title" className="student-h2" style={{ margin: '0.2rem 0 0' }}>
+                    {flashcardModal.segmentTitle}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  className="student-ghost-btn student-ghost-btn--sm"
+                  aria-label="Close flashcards"
+                  onClick={() => setFlashcardModal(null)}
+                >
+                  ✕
+                </button>
               </div>
 
-              <div className="student-flashcard-face__body">
-                <p className="student-flashcard-face__text">
+              <button
+                key={`${cardIndex}-${isFlipped ? 'back' : 'front'}`}
+                type="button"
+                aria-pressed={isFlipped}
+                onClick={() => setIsFlipped((prev) => !prev)}
+                className={`student-flip-card-btn ${isFlipped ? 'student-flip-card-btn--back' : ''}`}
+              >
+                <span
+                  className="student-eyebrow"
+                  style={isFlipped ? { color: '#16a34a' } : undefined}
+                >
+                  {isFlipped ? 'Answer / Explanation' : 'Prompt (click to flip)'}
+                </span>
+                <span style={{ fontSize: '1.05rem', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
                   {isFlipped ? activeCard.back : activeCard.front}
-                </p>
+                </span>
+              </button>
+
+              <div className="student-player-footer">
+                <button
+                  type="button"
+                  className="student-ghost-btn student-ghost-btn--sm"
+                  disabled={flashcardModal.cards.length <= 1}
+                  onClick={() => {
+                    setIsFlipped(false);
+                    setCardIndex(
+                      (idx) =>
+                        (idx - 1 + flashcardModal.cards.length) %
+                        flashcardModal.cards.length
+                    );
+                  }}
+                >
+                  ◂ Previous
+                </button>
+
+                <button
+                  type="button"
+                  className="student-soft-btn"
+                  onClick={() => setIsFlipped((prev) => !prev)}
+                >
+                  {isFlipped ? 'Show Front' : 'Flip Card'}
+                </button>
+
+                <button
+                  type="button"
+                  className="student-ghost-btn student-ghost-btn--sm"
+                  disabled={flashcardModal.cards.length <= 1}
+                  onClick={() => {
+                    setIsFlipped(false);
+                    setCardIndex((idx) => (idx + 1) % flashcardModal.cards.length);
+                  }}
+                >
+                  Next ▸
+                </button>
               </div>
-            </div>
-
-            <div className="student-modal-card__footer">
-              <button
-                type="button"
-                className="student-ghost-btn student-ghost-btn--sm"
-                disabled={flashcardModal.cards.length <= 1}
-                onClick={() => {
-                  setIsFlipped(false);
-                  setCardIndex(
-                    (idx) =>
-                      (idx - 1 + flashcardModal.cards.length) %
-                      flashcardModal.cards.length
-                  );
-                }}
-              >
-                ◂ Previous
-              </button>
-
-              <button
-                type="button"
-                className="student-soft-btn"
-                onClick={() => setIsFlipped((f) => !f)}
-              >
-                Flip Card
-              </button>
-
-              <button
-                type="button"
-                className="student-primary-btn student-primary-btn--sm"
-                disabled={flashcardModal.cards.length <= 1}
-                onClick={() => {
-                  setIsFlipped(false);
-                  setCardIndex((idx) => (idx + 1) % flashcardModal.cards.length);
-                }}
-              >
-                Next ▸
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </main>
     </div>
   );
 }

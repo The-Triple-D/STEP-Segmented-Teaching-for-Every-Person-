@@ -1,21 +1,23 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
 import {
   getActiveCourses,
   getCourseProgress,
   getStudentState,
   syncCoursesFromBackend,
-  syncProgressFromBackend
+  syncProgressFromBackend,
 } from '../context/studentStore';
 
 export default function CourseList() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [state, setState] = useState(() => getStudentState());
   const [courses, setCourses] = useState(() => getActiveCourses());
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('ALL');
+
+  const query = searchParams.get('search') ?? '';
+  const filter = searchParams.get('status') ?? 'ALL';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -24,52 +26,92 @@ export default function CourseList() {
       .then((loaded) => {
         if (!controller.signal.aborted) setCourses(loaded);
       })
-      .catch(() => {});
+      .catch((err) => {
+        void err;
+      });
 
     if (user?.id && user?.isStudent) {
       syncProgressFromBackend(user.id, controller.signal)
         .then(({ state: nextState }) => {
           if (!controller.signal.aborted) setState(nextState);
         })
-        .catch(() => {});
+        .catch((err) => {
+          void err;
+        });
     }
 
     return () => controller.abort();
   }, [user?.id, user?.isStudent]);
 
-  const filteredCourses = courses.filter((course) => {
-    const matchesSearch =
-      course.title.toLowerCase().includes(query.toLowerCase()) ||
-      (course.instructor || '').toLowerCase().includes(query.toLowerCase());
-    if (!matchesSearch) return false;
+  function updateSearchParam(key, value, defaultValue) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (!value || value === defaultValue) {
+          next.delete(key);
+        } else {
+          next.set(key, value);
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  }
 
-    const { completedCount, totalCount } = getCourseProgress(course, state.completedSegmentIds);
-    if (filter === 'COMPLETED') return totalCount > 0 && completedCount === totalCount;
-    if (filter === 'IN_PROGRESS') return totalCount === 0 || completedCount < totalCount;
-    return true;
-  });
+  const filteredCourses = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase();
+    return courses.filter((course) => {
+      const matchesSearch =
+        !normalizedQuery ||
+        course.title.toLowerCase().includes(normalizedQuery) ||
+        (course.instructor || '').toLowerCase().includes(normalizedQuery);
+      if (!matchesSearch) return false;
+
+      const { completedCount, totalCount } = getCourseProgress(
+        course,
+        state.completedSegmentIds
+      );
+      if (filter === 'COMPLETED') return totalCount > 0 && completedCount === totalCount;
+      if (filter === 'IN_PROGRESS') return totalCount === 0 || completedCount < totalCount;
+      return true;
+    });
+  }, [courses, query, filter, state.completedSegmentIds]);
+
+  const hasActiveFilters = Boolean(query.trim()) || filter !== 'ALL';
 
   return (
     <div className="student-page">
       <main id="main-content" className="student-container" tabIndex={-1}>
         <div className="student-filter-bar">
-          <label htmlFor="course-search" className="student-sr-only">
-            Search courses
-          </label>
-          <input
-            id="course-search"
-            type="search"
-            className="student-search-input"
-            placeholder="Search by course or instructor..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flex: '1 1 280px' }}>
+            <label htmlFor="course-search" className="student-sr-only">
+              Search courses
+            </label>
+            <input
+              id="course-search"
+              type="search"
+              className="student-search-input"
+              style={{ width: '100%', maxWidth: '275px' }}
+              placeholder="Search by course or instructor..."
+              value={query}
+              onChange={(e) => updateSearchParam('search', e.target.value, '')}
+            />
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="student-ghost-btn student-ghost-btn--sm"
+                onClick={() => setSearchParams({}, { replace: true })}
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
 
           <div className="student-format-chips" role="group" aria-label="Filter courses">
             {[
               { id: 'ALL', label: 'All' },
               { id: 'IN_PROGRESS', label: 'In progress' },
-              { id: 'COMPLETED', label: 'Completed' }
+              { id: 'COMPLETED', label: 'Completed' },
             ].map((item) => (
               <button
                 key={item.id}
@@ -78,7 +120,7 @@ export default function CourseList() {
                   filter === item.id ? 'student-chip-btn--active' : ''
                 }`}
                 aria-pressed={filter === item.id}
-                onClick={() => setFilter(item.id)}
+                onClick={() => updateSearchParam('status', item.id, 'ALL')}
               >
                 {item.label}
               </button>

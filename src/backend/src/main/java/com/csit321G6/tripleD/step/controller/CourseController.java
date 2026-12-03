@@ -29,7 +29,7 @@ public class CourseController {
     public String printAuthor() {
         return "Shakira Marie P. Docena"; 
     }
-    
+
     @PostMapping("/postNewCourse")
     public CourseEntity postCourse(@RequestBody CourseEntity course) {
         return cserv.createCourse(course);

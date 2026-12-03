@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getInstructorCourses } from '../context/instructorStore';
 import '../styles/instructor.css';
@@ -10,19 +10,7 @@ export default function InstructorDropOff() {
   const [courses] = useState(() => getInstructorCourses());
   const course = courses.find((c) => c.id === courseId) || courses[0];
 
-  if (!course) {
-    return (
-      <div className="student-page">
-        <main id="main-content" className="student-container" tabIndex={-1}>
-          <div className="student-empty-box">
-            <p>No courses available for analytics yet.</p>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
-  const lessons = course.lessons || course.modules || [];
+  const lessons = course?.lessons || course?.modules || [];
   const publishedLessons = lessons.filter((m) => m.status === 'published');
   const activeLesson = publishedLessons[0] || lessons[0];
 
@@ -40,6 +28,18 @@ export default function InstructorDropOff() {
     }
     return flagged;
   }, [activeLesson]);
+
+  if (!course) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-empty-box">
+            <p>No courses available for analytics yet.</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const handleExportCsv = () => {
     const header = 'Segment Number,Title,Completion Rate (%),Students Completed\n';
@@ -84,7 +84,7 @@ export default function InstructorDropOff() {
           <div>
             <span className="student-eyebrow">{activeLesson?.title || 'No lessons yet'}</span>
             <h2 id="funnel-heading" className="student-h2">
-              Segment Completion Funnel — {course.title}
+              Segment Completion Funnel: {course.title}
             </h2>
           </div>
 

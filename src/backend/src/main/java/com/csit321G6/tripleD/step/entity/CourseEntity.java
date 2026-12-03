@@ -7,7 +7,7 @@ import jakarta.persistence.*;
 @Entity
 @Table(name = "courses")
 public class CourseEntity {
-    
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id; 
@@ -23,7 +23,7 @@ public class CourseEntity {
     public String getId() { 
         return id; 
     }
-    
+
     public void setId(String id) { 
         this.id = id; 
     }
@@ -31,7 +31,7 @@ public class CourseEntity {
     public String getInstructorId() { 
         return instructorId; 
     }
-    
+
     public void setInstructorId(String instructorId) { 
         this.instructorId = instructorId; 
     }
@@ -39,7 +39,7 @@ public class CourseEntity {
     public String getTitle() { 
         return title; 
     }
-    
+
     public void setTitle(String title) { 
         this.title = title; 
     }
@@ -47,7 +47,7 @@ public class CourseEntity {
     public String getDescription() { 
         return description; 
     }
-    
+
     public void setDescription(String description) { 
         this.description = description; 
     }
@@ -55,7 +55,7 @@ public class CourseEntity {
     public List<LessonEntity> getLessons() { 
         return lessons; 
     }
-    
+
     public void setLessons(List<LessonEntity> lessons) { 
         this.lessons = lessons; 
     }

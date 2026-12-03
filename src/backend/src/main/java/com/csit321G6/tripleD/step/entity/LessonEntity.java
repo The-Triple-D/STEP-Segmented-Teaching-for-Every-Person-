@@ -57,7 +57,7 @@ public class LessonEntity {
     public String getId() { 
         return id; 
     }
-    
+
     public void setId(String id) { 
         this.id = id; 
     }
@@ -65,7 +65,7 @@ public class LessonEntity {
     public CourseEntity getCourse() { 
         return course; 
     }
-    
+
     public void setCourse(CourseEntity course) { 
         this.course = course; 
     }
@@ -73,7 +73,7 @@ public class LessonEntity {
     public String getTitle() { 
         return title; 
     }
-    
+
     public void setTitle(String title) { 
         this.title = title; 
     }
@@ -81,7 +81,7 @@ public class LessonEntity {
     public LessonStatus getStatus() { 
         return status; 
     }
-    
+
     public void setStatus(LessonStatus status) { 
         this.status = status; 
     }
@@ -89,7 +89,7 @@ public class LessonEntity {
     public SourceType getSourceType() { 
         return sourceType; 
     }
-    
+
     public void setSourceType(SourceType sourceType) { 
         this.sourceType = sourceType; 
     }
@@ -97,7 +97,7 @@ public class LessonEntity {
     public String getSourceUrl() { 
         return sourceUrl; 
     }
-    
+
     public void setSourceUrl(String sourceUrl) { 
         this.sourceUrl = sourceUrl; 
     }
@@ -105,7 +105,7 @@ public class LessonEntity {
     public Integer getEstimatedDuration() { 
         return estimatedDuration; 
     }
-    
+
     public void setEstimatedDuration(Integer estimatedDuration) { 
         this.estimatedDuration = estimatedDuration; 
     }
@@ -113,7 +113,7 @@ public class LessonEntity {
     public List<SegmentEntity> getSegments() { 
         return segments; 
     }
-    
+
     public void setSegments(List<SegmentEntity> segments) { 
         this.segments = segments; 
     }
@@ -121,7 +121,7 @@ public class LessonEntity {
     public List<LessonFormatEntity> getFormats() { 
         return formats; 
     }
-    
+
     public void setFormats(List<LessonFormatEntity> formats) { 
         this.formats = formats; 
     }

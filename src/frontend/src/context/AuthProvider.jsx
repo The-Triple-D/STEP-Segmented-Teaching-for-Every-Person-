@@ -1,4 +1,4 @@
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import { AuthContext } from './authContext.js'
 
 const SESSION_KEY = 'step_session'
@@ -20,7 +20,7 @@ function writeSession(userObj, remember) {
   store.setItem(SESSION_KEY, JSON.stringify(userObj))
 }
 
-function publicUser(u) {
+function publicUser(u, password = '') {
   if (!u) return null
   const isStudent = Boolean(u.isStudent)
   const isInstructor = Boolean(u.isInstructor)
@@ -32,6 +32,7 @@ function publicUser(u) {
     firstName: u.firstName,
     lastName: u.lastName,
     email: u.email,
+    password: password || u.password || '',
     isStudent,
     isInstructor,
     isAdmin,
@@ -45,8 +46,7 @@ async function parseError(res, fallbackMessage) {
     if (data.message && data.message !== 'No message available') {
       return data.message
     }
-  } catch {
-  }
+  } catch (err) { void err; }
   if (res.status === 409) return 'An account with this email or school ID is already registered.'
   if (res.status === 401) return 'Invalid email/ID or password.'
   return fallbackMessage
@@ -55,7 +55,7 @@ async function parseError(res, fallbackMessage) {
 export default function AuthProvider({ children }) {
   const [user, setUser] = useState(() => publicUser(readStoredUser()))
 
-    async function register({ firstName, lastName, email, password, role }) {
+  async function register({ firstName, lastName, email, password, role }) {
     const cleanEmail = email.trim().toLowerCase()
     const payload = {
       firstName: firstName.trim(),
@@ -77,7 +77,7 @@ export default function AuthProvider({ children }) {
         const message = await parseError(res, 'Could not create account.')
         return { ok: false, error: message }
       }
-      const created = publicUser(await res.json())
+      const created = publicUser(await res.json(), password)
       return { ok: true, user: created }
     } catch {
       return { ok: false, error: 'Unable to reach the server. Check if the backend is running.' }
@@ -97,7 +97,7 @@ export default function AuthProvider({ children }) {
         const message = await parseError(res, 'Invalid email/ID or password.')
         return { ok: false, error: message }
       }
-      const found = publicUser(await res.json())
+      const found = publicUser(await res.json(), password)
       if (role === 'student' && !found.isStudent) {
         return { ok: false, error: 'This account is not registered as a student.' }
       }
@@ -204,8 +204,9 @@ export default function AuthProvider({ children }) {
         return { ok: false, error: message }
       }
       const updatedFromServer = await res.json()
+      const nextPassword = newPassword || user.password || ''
       const updated = {
-        ...publicUser(updatedFromServer),
+        ...publicUser(updatedFromServer, nextPassword),
         profileId: user.profileId ?? null,
       }
       const remember = Boolean(localStorage.getItem(SESSION_KEY))
