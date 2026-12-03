@@ -1,4 +1,3 @@
-/* Instructor Status Pill & Course Switcher */
 .inst-status-pill--warn {
   background: rgba(245, 158, 11, 0.16);
   color: #b45309;
@@ -17,7 +16,6 @@
   flex-wrap: wrap;
 }
 
-/* Drop-Off Analytics Funnel (InstructorDropOff.jsx) */
 .inst-funnel-card {
   background: var(--surface-glass, #ffffff);
   border: 1px solid var(--surface-border, rgba(15, 23, 42, 0.14));
@@ -85,7 +83,6 @@
   color: var(--page-text);
 }
 
-/* Instructor Segment & Lesson Editor (InstructorModuleEditor.jsx) */
 .inst-review-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(280px, 0.85fr);
@@ -233,7 +230,6 @@
   margin-top: 1.25rem;
 }
 
-/* Upload & Auto-Chunk Page (InstructorUpload.jsx) */
 .inst-upload-card {
   background: var(--surface-glass, #ffffff);
   border: 1px solid var(--surface-border, rgba(15, 23, 42, 0.14));
@@ -324,7 +320,6 @@
   justify-content: flex-start;
 }
 
-/* Suggested Segments & Break Points Preview */
 .inst-seg-preview-header {
   display: flex;
   justify-content: space-between;
@@ -394,7 +389,6 @@
   border-top: 1px dashed var(--surface-border, rgba(15, 23, 42, 0.16));
 }
 
-/* Assigned Courses Grid & Cards (InstructorDashboard.jsx) */
 .student-course-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -476,7 +470,11 @@
 .student-subject-card__footer {
   padding: 0.85rem 1.25rem;
   border-top: 1px solid var(--surface-border);
-  background: rgba(248, 250, 252, 0.5);
+  background: rgba(55, 48, 163, 0.05);
+}
+
+html[data-theme='dark'] .student-subject-card__footer {
+  background: rgba(15, 23, 42, 0.45);
 }
 
 .student-subject-card__status {
@@ -493,7 +491,6 @@
   color: var(--text-accent, #3730a3);
 }
 
-/* Course Lessons Roadmap (InstructorCourseModules.jsx) */
 .student-roadmap {
   display: flex;
   flex-direction: column;

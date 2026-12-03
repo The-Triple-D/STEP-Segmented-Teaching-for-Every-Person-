@@ -68,7 +68,7 @@ export default function App() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/account" element={<EditAccount />} />
 
-          {/* Instructor Routes (Guarded by PR #32 InstructorOnlyRoute) */}
+
           <Route
             path="/instructor/dashboard"
             element={

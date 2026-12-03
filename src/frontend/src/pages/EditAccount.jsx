@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
 
+const ID_REGEX = /^\d{2}-\d{4}-\d{3}$/
+
 export default function EditAccount() {
   const { user, updateAccount } = useAuth()
   const [form, setForm] = useState({
@@ -9,10 +11,13 @@ export default function EditAccount() {
     lastName: user?.lastName || '',
     email: user?.email || '',
     schoolId: user?.schoolId || '',
-    currentPassword: '',
+    currentPassword: user?.password || '',
     newPassword: '',
     confirmPassword: '',
   })
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false)
+  const [showNewPassword, setShowNewPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -33,8 +38,21 @@ export default function EditAccount() {
     )
   }
 
+  const isInstructor =
+    Boolean(user.isInstructor) ||
+    String(user.role || '').toLowerCase() === 'instructor'
+  const idLabel = isInstructor ? 'Instructor ID' : 'Student ID'
+
   function update(e) {
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }))
+    const { name, value } = e.target
+    setForm((prev) => ({ ...prev, [name]: value }))
+    if (!value) {
+      if (name === 'currentPassword') setShowCurrentPassword(false)
+      if (name === 'newPassword') setShowNewPassword(false)
+      if (name === 'confirmPassword') setShowConfirmPassword(false)
+    }
+    setError('')
+    setMessage('')
   }
 
   async function submit(e) {
@@ -42,7 +60,25 @@ export default function EditAccount() {
     setError('')
     setMessage('')
 
-    if (form.newPassword) {
+    const firstName = form.firstName.trim()
+    const lastName = form.lastName.trim()
+    const email = form.email.trim()
+    const schoolId = form.schoolId.trim()
+
+    if (!firstName || !lastName) {
+      return setError('First name and last name are required.')
+    }
+    if (!email) {
+      return setError('University email is required.')
+    }
+    if (schoolId && !ID_REGEX.test(schoolId)) {
+      return setError(`${idLabel} must follow the format 24-1234-567.`)
+    }
+
+    const wantsPasswordChange =
+      Boolean(form.newPassword) || Boolean(form.confirmPassword)
+
+    if (wantsPasswordChange) {
       if (!form.currentPassword) {
         return setError('Current password is required to change your password.')
       }
@@ -56,12 +92,16 @@ export default function EditAccount() {
 
     setSubmitting(true)
     const result = await updateAccount({
-      firstName: form.firstName,
-      lastName: form.lastName,
-      email: form.email,
-      schoolId: form.schoolId,
-      currentPassword: form.currentPassword,
-      newPassword: form.newPassword,
+      firstName,
+      lastName,
+      email,
+      schoolId,
+      ...(wantsPasswordChange
+        ? {
+            currentPassword: form.currentPassword,
+            newPassword: form.newPassword,
+          }
+        : {}),
     })
     setSubmitting(false)
 
@@ -72,7 +112,11 @@ export default function EditAccount() {
     setMessage('Account updated successfully.')
     setForm((prev) => ({
       ...prev,
-      currentPassword: '',
+      firstName,
+      lastName,
+      email,
+      schoolId,
+      currentPassword: wantsPasswordChange ? prev.newPassword : prev.currentPassword,
       newPassword: '',
       confirmPassword: '',
     }))
@@ -82,7 +126,7 @@ export default function EditAccount() {
     <main id="main-content" className="student-container" tabIndex={-1}>
       <div className="student-breadcrumb-bar">
         <Link to="/dashboard" className="student-back-link">
-          ◀ Back to Home
+          ◂ Back to Dashboard
         </Link>
       </div>
 
@@ -98,10 +142,10 @@ export default function EditAccount() {
           </p>
         )}
 
-        <form onSubmit={submit} className="student-account-form">
+        <form onSubmit={submit} className="student-account-form" noValidate>
           <div className="step-field-row">
             <label className="step-field">
-              <span>First name</span>
+              <span>First name *</span>
               <input
                 name="firstName"
                 value={form.firstName}
@@ -111,7 +155,7 @@ export default function EditAccount() {
             </label>
 
             <label className="step-field">
-              <span>Last name</span>
+              <span>Last name *</span>
               <input
                 name="lastName"
                 value={form.lastName}
@@ -122,7 +166,7 @@ export default function EditAccount() {
           </div>
 
           <label className="step-field">
-            <span>University email</span>
+            <span>University email *</span>
             <input
               name="email"
               type="email"
@@ -133,7 +177,7 @@ export default function EditAccount() {
           </label>
 
           <label className="step-field">
-            <span>School / Employee ID</span>
+            <span>{idLabel}</span>
             <input
               name="schoolId"
               type="text"
@@ -148,36 +192,76 @@ export default function EditAccount() {
 
           <label className="step-field">
             <span>Current password</span>
-            <input
-              name="currentPassword"
-              type="password"
-              value={form.currentPassword}
-              onChange={update}
-              autoComplete="current-password"
-            />
+            <div className="step-password-wrap">
+              <input
+                name="currentPassword"
+                type={showCurrentPassword ? 'text' : 'password'}
+                value={form.currentPassword}
+                onChange={update}
+                placeholder="••••••••"
+                autoComplete="off"
+              />
+              {form.currentPassword.length > 0 && (
+              <button
+                type="button"
+                className="step-password-toggle"
+                onClick={() => setShowCurrentPassword((prev) => !prev)}
+                aria-pressed={showCurrentPassword}
+                aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'}
+              >
+                {showCurrentPassword ? 'Hide' : 'Show'}
+              </button>
+            )}
+            </div>
           </label>
 
           <div className="step-field-row">
             <label className="step-field">
-              <span>New password</span>
-              <input
-                name="newPassword"
-                type="password"
-                value={form.newPassword}
-                onChange={update}
-                autoComplete="new-password"
-              />
+              <span>New password (8+ chars)</span>
+              <div className="step-password-wrap">
+                <input
+                  name="newPassword"
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={form.newPassword}
+                  onChange={update}
+                  autoComplete="new-password"
+                />
+                {form.newPassword.length > 0 && (
+                <button
+                  type="button"
+                  className="step-password-toggle"
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                  aria-pressed={showNewPassword}
+                  aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                >
+                  {showNewPassword ? 'Hide' : 'Show'}
+                </button>
+              )}
+              </div>
             </label>
 
             <label className="step-field">
               <span>Confirm new password</span>
-              <input
-                name="confirmPassword"
-                type="password"
-                value={form.confirmPassword}
-                onChange={update}
-                autoComplete="new-password"
-              />
+              <div className="step-password-wrap">
+                <input
+                  name="confirmPassword"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  value={form.confirmPassword}
+                  onChange={update}
+                  autoComplete="new-password"
+                />
+                {form.confirmPassword.length > 0 && (
+                <button
+                  type="button"
+                  className="step-password-toggle"
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                  aria-pressed={showConfirmPassword}
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                >
+                  {showConfirmPassword ? 'Hide' : 'Show'}
+                </button>
+              )}
+              </div>
             </label>
           </div>
 

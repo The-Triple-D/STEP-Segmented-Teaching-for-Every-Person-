@@ -2,10 +2,15 @@ package com.csit321G6.tripleD.step.service;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -34,6 +39,7 @@ public class SegmentService {
 
     private static final int DEFAULT_TARGET_WORDS = 250;
     private static final double WORDS_PER_MINUTE = 150.0;
+    private static final Path VIDEO_UPLOAD_DIR = Paths.get("uploads", "videos");
 
     private static final Pattern TIMESTAMP_LINE_PATTERN = Pattern.compile(
             "(?:(\\d{1,2}):)?(\\d{2}):(\\d{2})[.,](\\d{3})\\s*-->\\s*(?:(\\d{1,2}):)?(\\d{2}):(\\d{2})[.,](\\d{3})");
@@ -60,6 +66,7 @@ public class SegmentService {
     public record FileChunkPreviewResponse(
             String sourceType,
             String fileName,
+            String mediaUrl,
             String extractedText,
             int totalWords,
             int estimatedTotalMinutes,
@@ -148,6 +155,7 @@ public class SegmentService {
         String lowerName = fileName.toLowerCase(Locale.ROOT);
 
         String sourceType = "PDF";
+        String mediaUrl = null;
         String extractedText = "";
 
         if (file != null && !file.isEmpty()) {
@@ -159,6 +167,7 @@ public class SegmentService {
                 extractedText = readUtf8(file);
             } else if (isVideoFile(lowerName, file.getContentType())) {
                 sourceType = "VIDEO";
+                mediaUrl = storeUploadedVideo(file);
                 if (transcriptText != null && !transcriptText.trim().isEmpty()) {
                     extractedText = transcriptText.trim();
                 } else {
@@ -192,6 +201,7 @@ public class SegmentService {
         return new FileChunkPreviewResponse(
                 sourceType,
                 fileName,
+                mediaUrl,
                 extractedText,
                 totalWords,
                 estimatedTotalMinutes,
@@ -279,6 +289,94 @@ public class SegmentService {
                         p.endTime()))
                 .toList();
         return saveReviewedSegments(lessonId, drafts, rawText, false);
+    }
+
+
+
+    public String buildLessonWebVtt(String lessonId) {
+        if (!lessonRepository.existsById(lessonId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Lesson " + lessonId + " does not exist");
+        }
+
+        List<LessonFormatEntity> formats = lessonFormatRepository.findByLesson_Id(lessonId);
+        for (LessonFormatEntity f : formats) {
+            if (f.getFormatKind() == FormatKind.TRANSCRIPT && f.getContent() != null) {
+                List<TimedCue> cues = parseTimedTranscriptCues(f.getContent());
+                if (!cues.isEmpty()) {
+                    StringBuilder vtt = new StringBuilder("WEBVTT\n\n");
+                    int idx = 1;
+                    for (TimedCue cue : cues) {
+                        vtt.append(idx++).append('\n')
+                           .append(formatVttTimestamp(cue.startSeconds()))
+                           .append(" --> ")
+                           .append(formatVttTimestamp(cue.endSeconds()))
+                           .append('\n')
+                           .append(cue.text())
+                           .append("\n\n");
+                    }
+                    return vtt.toString();
+                }
+            }
+        }
+
+        List<SegmentEntity> segments = segmentRepository.findByLesson_IdOrderByOrderIndexAsc(lessonId);
+        StringBuilder vtt = new StringBuilder("WEBVTT\n\n");
+        double cursor = 0.0;
+        int cueIdx = 1;
+
+        for (SegmentEntity seg : segments) {
+            String rawText = seg.getText() == null ? "" : seg.getText().trim();
+            if (rawText.isEmpty()) continue;
+
+            double segStart = seg.getStartTime() != null ? seg.getStartTime() : cursor;
+            double segDuration = (seg.getEndTime() != null && seg.getEndTime() > segStart)
+                    ? (seg.getEndTime() - segStart)
+                    : Math.max(4.0, (seg.getEstimatedMinutes() != null ? seg.getEstimatedMinutes() : 1) * 60.0);
+
+            List<String> sentences = splitIntoSentences(rawText);
+            if (sentences.isEmpty()) sentences = List.of(rawText);
+
+            int totalWords = Math.max(1, countWords(rawText));
+            double localTime = segStart;
+
+            for (String sentence : sentences) {
+                int sWords = Math.max(1, countWords(sentence));
+                double slice = Math.max(2.0, segDuration * ((double) sWords / totalWords));
+                vtt.append(cueIdx++).append('\n')
+                   .append(formatVttTimestamp(localTime))
+                   .append(" --> ")
+                   .append(formatVttTimestamp(localTime + slice))
+                   .append('\n')
+                   .append(sentence)
+                   .append("\n\n");
+                localTime += slice;
+            }
+            cursor = Math.max(cursor + segDuration, localTime);
+        }
+
+        return vtt.toString();
+    }
+
+    private String formatVttTimestamp(double totalSeconds) {
+        long millisTotal = Math.max(0L, Math.round(totalSeconds * 1000.0));
+        long hours = millisTotal / 3_600_000L;
+        long mins = (millisTotal % 3_600_000L) / 60_000L;
+        long secs = (millisTotal % 60_000L) / 1000L;
+        long ms = millisTotal % 1000L;
+        return String.format(Locale.US, "%02d:%02d:%02d.%03d", hours, mins, secs, ms);
+    }
+
+    private String storeUploadedVideo(MultipartFile file) {
+        try {
+            Files.createDirectories(VIDEO_UPLOAD_DIR);
+            String original = file.getOriginalFilename() == null ? "lecture.mp4" : file.getOriginalFilename();
+            String safeName = UUID.randomUUID() + "-" + original.replaceAll("[^a-zA-Z0-9._-]", "_");
+            Path destination = VIDEO_UPLOAD_DIR.resolve(safeName);
+            Files.copy(file.getInputStream(), destination, StandardCopyOption.REPLACE_EXISTING);
+            return "/segment/api/videos/" + safeName;
+        } catch (IOException ex) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to store uploaded video file.");
+        }
     }
 
     private List<SegmentPreviewDto> chunkPlainSentences(String rawText, int targetWords) {

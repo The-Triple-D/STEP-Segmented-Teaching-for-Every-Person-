@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
 import {
@@ -13,39 +13,162 @@ import '../styles/student.css';
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
-export default function LessonPage() {
-  const { segmentId } = useParams();
-  const navigate = useNavigate();
-  const { user } = useAuth();
+function formatSeconds(sec) {
+  const safe = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(safe / 60);
+  const s = String(safe % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
 
-  const [studentState, setStudentState] = useState(() => getStudentState());
-  const [courses, setCourses] = useState(() => getActiveCourses());
-  const [loading, setLoading] = useState(() => getActiveCourses().length === 0);
+function parseTimestamp(h, m, s, ms) {
+  return (Number(h || 0) * 3600) + (Number(m) * 60) + Number(s) + (Number(ms) / 1000);
+}
 
-  useEffect(() => {
-    const controller = new AbortController();
-    syncCoursesFromBackend(controller.signal)
-      .then((loaded) => {
-        if (!controller.signal.aborted) setCourses(loaded);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+function buildSearchableCues(lesson, segment, lessonSegments) {
+  const rawTranscript = String(lesson?.fullTranscript || '').trim();
+  const lines = rawTranscript.replace(/\r\n/g, '\n').split('\n');
+  const tsRegex = /(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})[.,](\d{3})/;
+
+  const timedCues = [];
+  let start = null;
+  let end = null;
+  let buffer = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    const match = line.match(tsRegex);
+    if (match) {
+      if (start !== null && buffer.length > 0) {
+        timedCues.push({
+          id: `cue-${timedCues.length + 1}`,
+          startTime: start,
+          endTime: end,
+          segmentId: segment?.id || null,
+          segmentNumber: segment?.number || 1,
+          text: buffer.join(' ').trim(),
+        });
+      }
+      start = parseTimestamp(match[1], match[2], match[3], match[4]);
+      end = parseTimestamp(match[5], match[6], match[7], match[8]);
+      buffer = [];
+    } else if (!line) {
+      if (start !== null && buffer.length > 0) {
+        timedCues.push({
+          id: `cue-${timedCues.length + 1}`,
+          startTime: start,
+          endTime: end,
+          segmentId: segment?.id || null,
+          segmentNumber: segment?.number || 1,
+          text: buffer.join(' ').trim(),
+        });
+        start = null;
+        end = null;
+        buffer = [];
+      }
+    } else if (start !== null && !/^\d+$/.test(line) && line.toUpperCase() !== 'WEBVTT') {
+      const clean = line.replace(/<[^>]+>/g, '').trim();
+      if (clean) buffer.push(clean);
+    }
+  }
+  if (start !== null && buffer.length > 0) {
+    timedCues.push({
+      id: `cue-${timedCues.length + 1}`,
+      startTime: start,
+      endTime: end,
+      segmentId: segment?.id || null,
+      segmentNumber: segment?.number || 1,
+      text: buffer.join(' ').trim(),
+    });
+  }
+
+  if (timedCues.length > 0) {
+    return timedCues;
+  }
+
+  const cues = [];
+  let cursor = 0;
+  for (const seg of lessonSegments) {
+    const segStart = seg.startTime != null ? Number(seg.startTime) : cursor;
+    const segDur =
+      seg.endTime != null && Number(seg.endTime) > segStart
+        ? Number(seg.endTime) - segStart
+        : (seg.durationMin || 2) * 60;
+
+    const sentences = (String(seg.text || '').match(/[^.!?]+(?:[.!?]+|$)/g) || [seg.text])
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const totalWords = Math.max(1, String(seg.text || '').split(/\s+/).length);
+    let localTime = segStart;
+
+    sentences.forEach((sentence, idx) => {
+      const words = Math.max(1, sentence.split(/\s+/).length);
+      const slice = Math.max(3, segDur * (words / totalWords));
+      cues.push({
+        id: `${seg.id}-s-${idx + 1}`,
+        startTime: Math.round(localTime),
+        endTime: Math.round(localTime + slice),
+        segmentId: seg.id,
+        segmentNumber: seg.number,
+        text: sentence,
       });
-    return () => controller.abort();
-  }, []);
+      localTime += slice;
+    });
 
-  const { course, lesson, segment, segmentIndex } = useMemo(
-    () => findCourseAndSegment(segmentId, courses),
-    [segmentId, courses]
+    cursor = Math.max(cursor + segDur, localTime);
+  }
+
+  return cues;
+}
+
+function renderHighlightedText(text, query) {
+  const q = String(query || '').trim();
+  if (!q) return text;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = String(text).split(new RegExp(`(${escaped})`, 'gi'));
+  return parts.map((part, idx) =>
+    part.toLowerCase() === q.toLowerCase() ? (
+      <mark key={`${part}-${idx}`} className="student-transcript-highlight">
+        {part}
+      </mark>
+    ) : (
+      part
+    )
   );
+}
 
-  const lessonSegments = lesson?.segments || [];
-  const formats = segment?.formats || ['Read', 'Listen', 'Visual'];
+function SegmentPlayer({
+  course,
+  lesson,
+  segment,
+  segmentIndex,
+  lessonSegments,
+  studentState,
+  setStudentState,
+  user,
+}) {
+  const navigate = useNavigate();
+
+  const isVideoLesson =
+    String(lesson?.sourceType || '').toUpperCase() === 'VIDEO' ||
+    Boolean(lesson?.videoUrl);
+
+  const formats =
+    segment.formats ||
+    (isVideoLesson ? ['Watch', 'Read', 'Listen', 'Visual'] : ['Read', 'Listen', 'Visual']);
 
   const initialFormat = formats.includes(studentState.preferredFormat)
     ? studentState.preferredFormat
-    : formats[0];
+    : isVideoLesson
+      ? 'Watch'
+      : formats[0];
+
+  const isAlreadyDone = studentState.completedSegmentIds.includes(segment.id);
+  const hasCheckIn = Boolean(
+    segment?.checkin?.question &&
+    Array.isArray(segment?.checkin?.options) &&
+    segment.checkin.options.length > 0
+  );
 
   const [activeFormat, setActiveFormat] = useState(initialFormat);
   const [textMode, setTextMode] = useState('full');
@@ -56,102 +179,120 @@ export default function LessonPage() {
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [showTranscript, setShowTranscript] = useState(true);
-  const [audioSeconds, setAudioSeconds] = useState(0);
+  const [captionsEnabled, setCaptionsEnabled] = useState(true);
+  const [transcriptQuery, setTranscriptQuery] = useState('');
+  const [audioSeconds, setAudioSeconds] = useState(() =>
+    segment.startTime != null ? Math.floor(Number(segment.startTime)) : 0
+  );
   const totalAudioSeconds = (segment?.durationMin || 2) * 60;
 
+  const [segmentDone, setSegmentDone] = useState(isAlreadyDone);
   const [selectedOption, setSelectedOption] = useState(null);
   const [submitted, setSubmitted] = useState(false);
   const [lessonCompleted, setLessonCompleted] = useState(false);
   const headingRef = useRef(null);
+  const videoRef = useRef(null);
+  const checkInRef = useRef(null);
 
-  const stopSpeech = () => {
+  const effectiveIsPlaying = Boolean(isPlaying && !studentState.lowStim);
+
+  const searchableCues = useMemo(
+    () => buildSearchableCues(lesson, segment, lessonSegments),
+    [lesson, segment, lessonSegments]
+  );
+
+  const filteredCues = useMemo(() => {
+    const q = transcriptQuery.trim().toLowerCase();
+    if (!q) return searchableCues;
+    return searchableCues.filter((cue) => cue.text.toLowerCase().includes(q));
+  }, [searchableCues, transcriptQuery]);
+
+  const activeCaptionCue = useMemo(() => {
+    if (searchableCues.length === 0) return null;
+    const match = searchableCues.find(
+      (c) => audioSeconds >= c.startTime && audioSeconds <= (c.endTime || c.startTime + 8)
+    );
+    return match || searchableCues[0];
+  }, [searchableCues, audioSeconds]);
+
+  const stopSpeech = useCallback(() => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
     setIsSpeaking(false);
-  };
+  }, []);
+
+  const revealCheckIn = useCallback(() => {
+    setSegmentDone(true);
+    setLiveAnnouncement('Segment completed. Check-in question is now available.');
+    window.requestAnimationFrame(() => {
+      checkInRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }, []);
 
   useEffect(() => {
-    if (!segment || !course) return;
-    stopSpeech();
-    const nextFmt = formats.includes(studentState.preferredFormat)
-      ? studentState.preferredFormat
-      : formats[0];
-    setActiveFormat(nextFmt);
-    setTextMode('full');
-    setSelectedOption(null);
-    setSubmitted(false);
-    setLessonCompleted(false);
-    setIsPlaying(false);
-    setAudioSeconds(0);
+    if (videoRef.current && segment.startTime != null) {
+      videoRef.current.currentTime = Number(segment.startTime);
+    }
 
-    setStudentState(
-      updateStudentState((prev) => ({
+    updateStudentState((prev) => {
+      if (
+        prev.resume?.courseId === course.id &&
+        prev.resume?.segmentId === segment.id
+      ) {
+        return prev;
+      }
+      return {
         ...prev,
         resume: {
           ...prev.resume,
           courseId: course.id,
           segmentId: segment.id,
         },
-      }))
-    );
+      };
+    });
 
     if (headingRef.current) {
       headingRef.current.focus();
     }
-  }, [segment?.id]);
+
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [course.id, segment.id, segment.startTime]);
 
   useEffect(() => {
-    return () => stopSpeech();
-  }, []);
-
-  useEffect(() => {
-    if (studentState.lowStim && isPlaying) {
-      setIsPlaying(false);
+    const videoEl = videoRef.current;
+    if (!videoEl || !videoEl.textTracks) return;
+    for (let i = 0; i < videoEl.textTracks.length; i += 1) {
+      videoEl.textTracks[i].mode = captionsEnabled ? 'showing' : 'hidden';
     }
-  }, [studentState.lowStim, isPlaying]);
+  }, [captionsEnabled, activeFormat]);
 
   useEffect(() => {
-    if (!isPlaying) return undefined;
+    if (studentState.lowStim && videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+    }
+  }, [studentState.lowStim]);
+
+  useEffect(() => {
+    if (!effectiveIsPlaying || (activeFormat === 'Watch' && lesson?.videoUrl)) {
+      return undefined;
+    }
     const timer = window.setInterval(() => {
       setAudioSeconds((prev) => {
         if (prev + 1 >= totalAudioSeconds) {
           setIsPlaying(false);
+          revealCheckIn();
           return totalAudioSeconds;
         }
         return prev + 1;
       });
     }, Math.round(1000 / speed));
     return () => window.clearInterval(timer);
-  }, [isPlaying, speed, totalAudioSeconds]);
-
-  if (loading && !segment) {
-    return (
-      <div className="student-page">
-        <main id="main-content" className="student-container" tabIndex={-1}>
-          <div className="student-empty-box" role="status">
-            Loading lesson segment...
-          </div>
-        </main>
-      </div>
-    );
-  }
-
-  if (!segment || !course || !lesson) {
-    return (
-      <div className="student-page">
-        <main id="main-content" className="student-container" tabIndex={-1}>
-          <div className="student-empty-box">
-            <p>Lesson segment not found in the database.</p>
-            <Link to="/courses" className="student-back-link">
-              ◂ Back to Courses
-            </Link>
-          </div>
-        </main>
-      </div>
-    );
-  }
+  }, [effectiveIsPlaying, speed, totalAudioSeconds, activeFormat, lesson?.videoUrl, revealCheckIn]);
 
   const activeReadingText =
     textMode === 'concise' && segment.conciseText
@@ -173,11 +314,16 @@ export default function LessonPage() {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(activeReadingText);
     utterance.rate = ttsSpeed;
-    utterance.onend = () => setIsSpeaking(false);
+    utterance.onend = () => {
+      setIsSpeaking(false);
+      revealCheckIn();
+    };
     utterance.onerror = () => setIsSpeaking(false);
 
     setIsSpeaking(true);
-    setLiveAnnouncement(`Reading ${textMode === 'concise' ? 'concise' : 'full'} text at ${ttsSpeed}x speed.`);
+    setLiveAnnouncement(
+      `Reading ${textMode === 'concise' ? 'concise' : 'full'} text at ${ttsSpeed}x speed.`
+    );
     window.speechSynthesis.speak(utterance);
   };
 
@@ -187,7 +333,10 @@ export default function LessonPage() {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(activeReadingText);
       utterance.rate = nextRate;
-      utterance.onend = () => setIsSpeaking(false);
+      utterance.onend = () => {
+        setIsSpeaking(false);
+        revealCheckIn();
+      };
       utterance.onerror = () => setIsSpeaking(false);
       window.speechSynthesis.speak(utterance);
     }
@@ -200,10 +349,33 @@ export default function LessonPage() {
     setLiveAnnouncement(`${fmt} format selected.`);
   };
 
+  const handleJumpToCue = (cue) => {
+    if (cue.segmentId && cue.segmentId !== segment.id) {
+      navigate(`/lessons/${cue.segmentId}`);
+      return;
+    }
+    const targetSec = Number(cue.startTime) || 0;
+    setAudioSeconds(targetSec);
+    if (videoRef.current) {
+      videoRef.current.currentTime = targetSec;
+      if (!studentState.lowStim) {
+        videoRef.current.play().catch((err) => {
+          void err;
+        });
+      }
+    } else if (!studentState.lowStim) {
+      setIsPlaying(true);
+    }
+    setLiveAnnouncement(`Jumped to ${formatSeconds(targetSec)}.`);
+  };
+
   const handlePauseAndReturn = () => {
     stopSpeech();
     setIsPlaying(false);
-    updateStudentState((prev) => ({
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+    }
+    const updated = updateStudentState((prev) => ({
       ...prev,
       resume: {
         courseId: course.id,
@@ -211,11 +383,22 @@ export default function LessonPage() {
         audioSeconds,
       },
     }));
+    setStudentState(updated);
     navigate(`/courses/${course.id}/modules/${lesson.id}`);
   };
 
   const handleNext = () => {
     stopSpeech();
+
+    if (!segmentDone && hasCheckIn) {
+      setIsPlaying(false);
+      if (videoRef.current && !videoRef.current.paused) {
+        videoRef.current.pause();
+      }
+      revealCheckIn();
+      return;
+    }
+
     const alreadyDone = studentState.completedSegmentIds.includes(segment.id);
     const nextCompleted = alreadyDone
       ? studentState.completedSegmentIds
@@ -257,12 +440,86 @@ export default function LessonPage() {
   };
 
   const prevSegment = segmentIndex > 0 ? lessonSegments[segmentIndex - 1] : null;
-  const isCorrect = selectedOption === segment.checkin.correctIndex;
-  const formatTime = (sec) => {
-    const m = Math.floor(sec / 60);
-    const s = String(sec % 60).padStart(2, '0');
-    return `${m}:${s}`;
-  };
+  const isCorrect = selectedOption === segment.checkin?.correctIndex;
+
+  const primaryButtonLabel =
+    !segmentDone && hasCheckIn
+      ? 'Done with Segment'
+      : segmentIndex + 1 < lessonSegments.length
+        ? 'Next ▸'
+        : 'Complete Lesson ✓';
+
+  const renderSearchableTranscriptPanel = () => (
+    <div className="student-transcript-panel" aria-label="Searchable video transcript">
+      <div className="student-transcript-panel__header">
+        <div>
+          <span className="student-captions-box__tag">Searchable Transcript</span>
+          <p className="student-transcript-panel__hint">
+            Search any keyword or click a timestamp line to jump directly to that part of the lecture.
+          </p>
+        </div>
+
+        <div className="student-transcript-search-wrap">
+          <label htmlFor="transcript-search-input" className="student-sr-only">
+            Search transcript
+          </label>
+          <input
+            id="transcript-search-input"
+            type="search"
+            className="student-search-input student-search-input--sm"
+            placeholder="Search transcript keywords..."
+            value={transcriptQuery}
+            onChange={(e) => setTranscriptQuery(e.target.value)}
+          />
+          {transcriptQuery.trim() && (
+            <button
+              type="button"
+              className="student-chip-btn student-chip-btn--xs"
+              onClick={() => setTranscriptQuery('')}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+
+      {transcriptQuery.trim() && (
+        <div className="student-transcript-match-count" role="status">
+          {filteredCues.length} matching {filteredCues.length === 1 ? 'line' : 'lines'} for &ldquo;{transcriptQuery.trim()}&rdquo;
+        </div>
+      )}
+
+      {filteredCues.length === 0 ? (
+        <div className="student-empty-box">
+          No transcript lines matched &ldquo;{transcriptQuery}&rdquo;.
+        </div>
+      ) : (
+        <div className="student-transcript-cue-list" role="list">
+          {filteredCues.map((cue) => {
+            const isCurrentCue = activeCaptionCue?.id === cue.id;
+            return (
+              <button
+                key={cue.id}
+                type="button"
+                role="listitem"
+                className={`student-transcript-cue ${
+                  isCurrentCue ? 'student-transcript-cue--active' : ''
+                }`}
+                onClick={() => handleJumpToCue(cue)}
+              >
+                <span className="student-transcript-cue__time">
+                  {formatSeconds(cue.startTime)}
+                </span>
+                <span className="student-transcript-cue__text">
+                  {renderHighlightedText(cue.text, transcriptQuery)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="student-page">
@@ -299,14 +556,12 @@ export default function LessonPage() {
 
           <div className="student-format-bar" role="group" aria-label="Lesson format">
             <span className="student-format-bar__label">Format:</span>
-            {['Read', 'Listen', 'Visual'].map((fmt) => {
-              const available = formats.includes(fmt);
+            {formats.map((fmt) => {
               const isActive = activeFormat === fmt;
               return (
                 <button
                   key={fmt}
                   type="button"
-                  disabled={!available}
                   aria-pressed={isActive}
                   className={`student-chip-btn ${isActive ? 'student-chip-btn--active' : ''}`}
                   onClick={() => handleFormatSwitch(fmt)}
@@ -319,6 +574,120 @@ export default function LessonPage() {
         </div>
 
         <section className="student-lesson-body" aria-label={`${activeFormat} lesson content`}>
+          {activeFormat === 'Watch' && (
+            <div className="student-video-panel">
+              {lesson.videoUrl ? (
+                <div className="student-video-frame">
+                  <video
+                    ref={videoRef}
+                    className="student-video-element"
+                    src={lesson.videoUrl}
+                    controls
+                    preload="metadata"
+                    crossOrigin="anonymous"
+                    onLoadedMetadata={(e) => {
+                      if (segment.startTime != null) {
+                        e.currentTarget.currentTime = Number(segment.startTime);
+                      }
+                      const tracks = e.currentTarget.textTracks;
+                      for (let i = 0; i < tracks.length; i += 1) {
+                        tracks[i].mode = captionsEnabled ? 'showing' : 'hidden';
+                      }
+                    }}
+                    onTimeUpdate={(e) => {
+                      const t = e.currentTarget.currentTime;
+                      setAudioSeconds(t);
+                      if (segment.endTime != null && t >= Number(segment.endTime) && !segmentDone) {
+                        revealCheckIn();
+                      }
+                    }}
+                    onPlay={() => setIsPlaying(true)}
+                    onPause={() => setIsPlaying(false)}
+                    onEnded={() => {
+                      setIsPlaying(false);
+                      revealCheckIn();
+                    }}
+                  >
+                    <track
+                      kind="captions"
+                      src={lesson.captionsVttUrl}
+                      srcLang="en"
+                      label="English Captions"
+                      default
+                    />
+                  </video>
+                </div>
+              ) : (
+                <div className="student-video-stage" role="region" aria-label="Lecture video caption player">
+                  <div className="student-video-stage__meta">
+                    <span className="student-captions-box__tag">Lecture Video Player</span>
+                    <span className="student-audio-time">
+                      {formatSeconds(audioSeconds)} / {formatSeconds(totalAudioSeconds)}
+                    </span>
+                  </div>
+
+                  {captionsEnabled && (
+                    <div className="student-video-caption-overlay" aria-live="polite">
+                      {activeCaptionCue?.text || segment.text}
+                    </div>
+                  )}
+
+                  <div className="student-audio-controls">
+                    <button
+                      type="button"
+                      className="student-primary-btn student-primary-btn--sm"
+                      onClick={() => setIsPlaying((p) => !p)}
+                    >
+                      {effectiveIsPlaying ? '⏸ Pause' : '▶ Play'}
+                    </button>
+
+                    <input
+                      type="range"
+                      min={0}
+                      max={totalAudioSeconds}
+                      value={audioSeconds}
+                      aria-label="Video timeline position"
+                      className="student-audio-seek"
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setAudioSeconds(val);
+                        if (val >= totalAudioSeconds) revealCheckIn();
+                      }}
+                    />
+
+                    <label className="student-speed-control" htmlFor="video-speed-select">
+                      <span>Speed</span>
+                      <select
+                        id="video-speed-select"
+                        value={speed}
+                        onChange={(e) => setSpeed(Number(e.target.value))}
+                      >
+                        {SPEEDS.map((s) => (
+                          <option key={s} value={s}>
+                            {s}x
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              <div className="student-video-toolbar">
+                <button
+                  type="button"
+                  className={`student-chip-btn ${captionsEnabled ? 'student-chip-btn--active' : ''}`}
+                  aria-pressed={captionsEnabled}
+                  onClick={() => setCaptionsEnabled((prev) => !prev)}
+                >
+                  {captionsEnabled ? 'CC: Captions On (Default)' : 'CC: Captions Off'}
+                </button>
+              </div>
+
+              {renderSearchableTranscriptPanel()}
+            </div>
+          )}
+
           {activeFormat === 'Read' && (
             <>
               <div className="student-tts-toolbar">
@@ -403,10 +772,10 @@ export default function LessonPage() {
                 <button
                   type="button"
                   className="student-primary-btn student-primary-btn--sm"
-                  aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
+                  aria-label={effectiveIsPlaying ? 'Pause audio' : 'Play audio'}
                   onClick={() => setIsPlaying((p) => !p)}
                 >
-                  {isPlaying ? '⏸ Pause' : '▶ Play'}
+                  {effectiveIsPlaying ? '⏸ Pause' : '▶ Play'}
                 </button>
 
                 <input
@@ -416,11 +785,15 @@ export default function LessonPage() {
                   value={audioSeconds}
                   aria-label="Audio seek position"
                   className="student-audio-seek"
-                  onChange={(e) => setAudioSeconds(Number(e.target.value))}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setAudioSeconds(val);
+                    if (val >= totalAudioSeconds) revealCheckIn();
+                  }}
                 />
 
                 <span className="student-audio-time">
-                  {formatTime(audioSeconds)} / {formatTime(totalAudioSeconds)}
+                  {formatSeconds(audioSeconds)} / {formatSeconds(totalAudioSeconds)}
                 </span>
 
                 <label className="student-speed-control" htmlFor="audio-speed-select">
@@ -440,20 +813,22 @@ export default function LessonPage() {
 
                 <button
                   type="button"
-                  className={`student-chip-btn ${showTranscript ? 'student-chip-btn--active' : ''}`}
-                  aria-pressed={showTranscript}
-                  onClick={() => setShowTranscript((t) => !t)}
+                  className={`student-chip-btn ${captionsEnabled ? 'student-chip-btn--active' : ''}`}
+                  aria-pressed={captionsEnabled}
+                  onClick={() => setCaptionsEnabled((t) => !t)}
                 >
-                  {showTranscript ? 'Captions On' : 'Show Captions'}
+                  {captionsEnabled ? 'Captions On' : 'Show Captions'}
                 </button>
               </div>
 
-              {showTranscript && (
+              {captionsEnabled && (
                 <div className="student-captions-box">
-                  <span className="student-captions-box__tag">Live Captions &amp; Transcript</span>
-                  <p className="student-lesson-text">{segment.text}</p>
+                  <span className="student-captions-box__tag">Live Captions</span>
+                  <p className="student-lesson-text">{activeCaptionCue?.text || segment.text}</p>
                 </div>
               )}
+
+              {renderSearchableTranscriptPanel()}
             </div>
           )}
 
@@ -475,60 +850,66 @@ export default function LessonPage() {
           )}
         </section>
 
-        <section className="student-checkin-card" aria-labelledby="checkin-heading">
-          <span id="checkin-heading" className="student-eyebrow">
-            Check-in
-          </span>
+        {segmentDone && hasCheckIn && (
+          <section
+            ref={checkInRef}
+            className="student-checkin-card"
+            aria-labelledby="checkin-heading"
+          >
+            <span id="checkin-heading" className="student-eyebrow">
+              Check-in
+            </span>
 
-          <fieldset className="student-fieldset">
-            <legend className="student-legend">Q: {segment.checkin.question}</legend>
+            <fieldset className="student-fieldset">
+              <legend className="student-legend">Q: {segment.checkin.question}</legend>
 
-            <div className="student-radio-list">
-              {segment.checkin.options.map((opt, idx) => {
-                const checked = selectedOption === idx;
-                return (
-                  <label
-                    key={opt}
-                    className={`student-radio-option ${
-                      checked ? 'student-radio-option--selected' : ''
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name={`checkin-${segment.id}`}
-                      checked={checked}
-                      onChange={() => {
-                        setSelectedOption(idx);
-                        setSubmitted(true);
-                      }}
-                    />
-                    <span>{opt}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
+              <div className="student-radio-list">
+                {segment.checkin.options.map((opt, idx) => {
+                  const checked = selectedOption === idx;
+                  return (
+                    <label
+                      key={opt}
+                      className={`student-radio-option ${
+                        checked ? 'student-radio-option--selected' : ''
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name={`checkin-${segment.id}`}
+                        checked={checked}
+                        onChange={() => {
+                          setSelectedOption(idx);
+                          setSubmitted(true);
+                        }}
+                      />
+                      <span>{opt}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
 
-          {submitted && selectedOption !== null && (
-            <div
-              role="status"
-              aria-live="polite"
-              className={`student-feedback-banner ${
-                isCorrect
-                  ? 'student-feedback-banner--right'
-                  : 'student-feedback-banner--wrong'
-              }`}
-            >
-              {isCorrect ? (
-                <span>✓ {segment.checkin.explanation}</span>
-              ) : (
-                <span>
-                  Not quite — try another option above or review the lesson text, then continue when ready.
-                </span>
-              )}
-            </div>
-          )}
-        </section>
+            {submitted && selectedOption !== null && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={`student-feedback-banner ${
+                  isCorrect
+                    ? 'student-feedback-banner--right'
+                    : 'student-feedback-banner--wrong'
+                }`}
+              >
+                {isCorrect ? (
+                  <span>✓ {segment.checkin.explanation}</span>
+                ) : (
+                  <span>
+                    Not quite. Try another option above or review the lesson text, then continue when ready.
+                  </span>
+                )}
+              </div>
+            )}
+          </section>
+        )}
 
         {lessonCompleted && (
           <div role="status" className="student-feedback-banner student-feedback-banner--right">
@@ -559,7 +940,7 @@ export default function LessonPage() {
             className="student-primary-btn"
             onClick={handleNext}
           >
-            {segmentIndex + 1 < lessonSegments.length ? 'Next ▸' : 'Complete Lesson ✓'}
+            {primaryButtonLabel}
           </button>
         </footer>
 
@@ -568,5 +949,77 @@ export default function LessonPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+export default function LessonPage() {
+  const { segmentId } = useParams();
+  const { user } = useAuth();
+
+  const [studentState, setStudentState] = useState(() => getStudentState());
+  const [courses, setCourses] = useState(() => getActiveCourses());
+  const [loading, setLoading] = useState(() => getActiveCourses().length === 0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    syncCoursesFromBackend(controller.signal)
+      .then((loaded) => {
+        if (!controller.signal.aborted) setCourses(loaded);
+      })
+      .catch((err) => {
+        void err;
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const { course, lesson, segment, segmentIndex } = useMemo(
+    () => findCourseAndSegment(segmentId, courses),
+    [segmentId, courses]
+  );
+
+  const lessonSegments = useMemo(() => lesson?.segments || [], [lesson]);
+
+  if (loading && !segment) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-empty-box" role="status">
+            Loading lesson segment...
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!segment || !course || !lesson) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-empty-box">
+            <p>Lesson segment not found in the database.</p>
+            <Link to="/courses" className="student-back-link">
+              ◂ Back to Courses
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <SegmentPlayer
+      key={segment.id}
+      course={course}
+      lesson={lesson}
+      segment={segment}
+      segmentIndex={segmentIndex}
+      lessonSegments={lessonSegments}
+      studentState={studentState}
+      setStudentState={setStudentState}
+      user={user}
+    />
   );
 }

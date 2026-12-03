@@ -1,10 +1,18 @@
 package com.csit321G6.tripleD.step.controller;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.csit321G6.tripleD.step.entity.SegmentEntity;
 import com.csit321G6.tripleD.step.service.SegmentService;
@@ -54,6 +63,29 @@ public class SegmentController {
             @RequestParam(value = "wordsPerChunk", required = false) Integer wordsPerChunk
     ) {
         return sserv.extractAndPreviewFile(file, transcript, wordsPerChunk);
+    }
+
+    @GetMapping(value = "/lesson/{lessonId}/captions.vtt", produces = "text/vtt;charset=UTF-8")
+    public ResponseEntity<String> getLessonCaptionsVtt(@PathVariable String lessonId) {
+        String vtt = sserv.buildLessonWebVtt(lessonId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, "text/vtt; charset=UTF-8")
+                .body(vtt);
+    }
+
+    @GetMapping("/videos/{fileName:.+}")
+    public ResponseEntity<Resource> serveUploadedVideo(@PathVariable String fileName) {
+        Path uploadRoot = Paths.get("uploads", "videos").toAbsolutePath().normalize();
+        Path filePath = uploadRoot.resolve(fileName).normalize();
+        if (!filePath.startsWith(uploadRoot) || !Files.exists(filePath)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Video file not found");
+        }
+        Resource resource = new FileSystemResource(filePath);
+        MediaType mediaType = MediaTypeFactory.getMediaType(resource)
+                .orElse(MediaType.APPLICATION_OCTET_STREAM);
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .body(resource);
     }
 
     @PostMapping("/saveReviewedSegments/{lessonId}")

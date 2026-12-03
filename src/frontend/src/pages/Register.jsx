@@ -3,6 +3,9 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import AuthLayout from '../components/AuthLayout.jsx'
 import { useAuth } from '../context/useAuth.js'
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const STUDENT_EMAIL_REGEX = /^[^\s@]+@cit\.edu$/i
+
 export default function Register() {
   const { register } = useAuth()
   const navigate = useNavigate()
@@ -21,14 +24,28 @@ export default function Register() {
 
   function update(e) {
     setForm({ ...form, [e.target.name]: e.target.value })
+    setError('')
   }
 
   async function submit(e) {
     e.preventDefault()
     setError('')
-    if (form.password.length < 8) return setError('Password must be at least 8 characters.')
-    if (form.password !== form.confirm) return setError('Passwords do not match.')
-    const result = await register({ ...form, role })
+
+    const email = form.email.trim()
+    if (!EMAIL_REGEX.test(email)) {
+      return setError('Please enter a valid email address.')
+    }
+    if (role === 'student' && !STUDENT_EMAIL_REGEX.test(email)) {
+      return setError('Invalid school email.')
+    }
+    if (form.password.length < 8) {
+      return setError('Password must be at least 8 characters.')
+    }
+    if (form.password !== form.confirm) {
+      return setError('Passwords do not match.')
+    }
+
+    const result = await register({ ...form, email, role })
     if (!result.ok) return setError(result.error)
     navigate(`/login?role=${role}`, { replace: true, state: { registered: true } })
   }
@@ -37,7 +54,8 @@ export default function Register() {
     return <Navigate to="/" replace />
   }
 
-  const label = role === 'student' ? 'Student' : 'Instructor'
+  const isStudent = role === 'student'
+  const label = isStudent ? 'Student' : 'Instructor'
 
   return (
     <AuthLayout expanded>
@@ -77,13 +95,13 @@ export default function Register() {
         </div>
 
         <label className="step-field">
-          <span>School email</span>
+          <span>{isStudent ? 'School email' : 'Email'}</span>
           <input
             name="email"
             type="email"
             value={form.email}
             onChange={update}
-            placeholder="example@cit.edu"
+            placeholder={isStudent ? 'example@cit.edu' : 'example@email.com'}
             required
             autoComplete="email"
           />

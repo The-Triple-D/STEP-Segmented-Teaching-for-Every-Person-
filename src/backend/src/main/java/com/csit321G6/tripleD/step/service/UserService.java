@@ -62,7 +62,7 @@ public class UserService {
 
         Optional<UserEntity> userOpt = userRepository.findByEmail(normalizedEmail);
         if (userOpt.isEmpty()) {
-            return; // Avoid leaking whether an email exists
+            return; 
         }
 
         if (isBlank(mailFrom)) {

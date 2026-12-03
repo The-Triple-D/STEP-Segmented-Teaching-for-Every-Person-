@@ -15,7 +15,7 @@ import jakarta.persistence.Table;
 @Entity
 @Table(name = "segments")
 public class SegmentEntity {
-    
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
@@ -26,10 +26,10 @@ public class SegmentEntity {
     private LessonEntity lesson;
 
     private Integer orderIndex;
-    
+
     @Column(columnDefinition = "TEXT")
     private String text;
-    
+
     private Double startTime;
     private Double endTime;
     private Integer wordCount; 
@@ -43,7 +43,7 @@ public class SegmentEntity {
     public String getId() { 
         return id; 
     }
-    
+
     public void setId(String id) { 
         this.id = id; 
     }
@@ -51,7 +51,7 @@ public class SegmentEntity {
     public LessonEntity getLesson() { 
         return lesson; 
     }
-    
+
     public void setLesson(LessonEntity lesson) { 
         this.lesson = lesson; 
     }
@@ -59,7 +59,7 @@ public class SegmentEntity {
     public Integer getOrderIndex() { 
         return orderIndex; 
     }
-    
+
     public void setOrderIndex(Integer orderIndex) { 
         this.orderIndex = orderIndex; 
     }
@@ -67,7 +67,7 @@ public class SegmentEntity {
     public String getText() { 
         return text; 
     }
-    
+
     public void setText(String text) { 
         this.text = text; 
     }
@@ -75,7 +75,7 @@ public class SegmentEntity {
     public Double getStartTime() { 
         return startTime; 
     }
-    
+
     public void setStartTime(Double startTime) { 
         this.startTime = startTime; 
     }
@@ -83,7 +83,7 @@ public class SegmentEntity {
     public Double getEndTime() { 
         return endTime; 
     }
-    
+
     public void setEndTime(Double endTime) { 
         this.endTime = endTime; 
     }
@@ -91,7 +91,7 @@ public class SegmentEntity {
     public Integer getWordCount() { 
         return wordCount; 
     }
-    
+
     public void setWordCount(Integer wordCount) { 
         this.wordCount = wordCount; 
     }
@@ -99,7 +99,7 @@ public class SegmentEntity {
     public Integer getEstimatedMinutes() { 
         return estimatedMinutes; 
     }
-    
+
     public void setEstimatedMinutes(Integer estimatedMinutes) { 
         this.estimatedMinutes = estimatedMinutes; 
     }

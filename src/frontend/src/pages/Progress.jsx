@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
 import {
@@ -44,34 +44,22 @@ function BadgeIcon({ id }) {
   }
 }
 
-export default function Progress() {
+function StudentProgressContent({ userId }) {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const isStudent =
-    Boolean(user?.isStudent) ||
-    String(user?.role || '').toLowerCase() === 'student';
-
   const [state, setState] = useState(() => getStudentState());
   const [backendCourses, setBackendCourses] = useState([]);
-  const [loading, setLoading] = useState(isStudent);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!user?.id || !isStudent) {
-      setLoading(false);
-      return undefined;
-    }
-
     const controller = new AbortController();
-    setLoading(true);
-    setLoadError('');
 
-    syncProgressFromBackend(user.id, controller.signal)
+    syncProgressFromBackend(userId, controller.signal)
       .then(({ dashboard, state: nextState }) => {
         if (controller.signal.aborted) return;
         setState(nextState);
         setBackendCourses(dashboard.courses || []);
+        setLoadError('');
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
@@ -82,22 +70,7 @@ export default function Progress() {
       });
 
     return () => controller.abort();
-  }, [user?.id, isStudent, attempt]);
-
-  if (!user || !isStudent) {
-    return (
-      <div className="student-page">
-        <main id="main-content" className="student-container" tabIndex={-1}>
-          <div className="student-empty-box">
-            <p>The personal learning progress dashboard is only available to student accounts.</p>
-            <Link to="/dashboard" className="student-back-link">
-              ◂ Back to Dashboard
-            </Link>
-          </div>
-        </main>
-      </div>
-    );
-  }
+  }, [userId]);
 
   const courseSummaries = backendCourses.map((c) => {
     const percent =
@@ -174,7 +147,7 @@ export default function Progress() {
             <button
               type="button"
               className="student-primary-btn student-primary-btn--sm"
-              onClick={() => setAttempt((v) => v + 1)}
+              onClick={() => window.location.reload()}
             >
               Try again
             </button>
@@ -346,4 +319,28 @@ export default function Progress() {
       </main>
     </div>
   );
+}
+
+export default function Progress() {
+  const { user } = useAuth();
+  const isStudent =
+    Boolean(user?.isStudent) ||
+    String(user?.role || '').toLowerCase() === 'student';
+
+  if (!user || !isStudent) {
+    return (
+      <div className="student-page">
+        <main id="main-content" className="student-container" tabIndex={-1}>
+          <div className="student-empty-box">
+            <p>The personal learning progress dashboard is only available to student accounts.</p>
+            <Link to="/dashboard" className="student-back-link">
+              ◂ Back to Dashboard
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  return <StudentProgressContent key={user.id} userId={user.id} />;
 }

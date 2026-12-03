@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   countWords,
@@ -8,6 +8,31 @@ import {
   updateLessonSegments,
 } from '../context/instructorStore';
 import '../styles/instructor.css';
+
+function validateEditorSegments(segments) {
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i];
+    if (!String(seg.title || '').trim()) {
+      return `Segment ${i + 1}: Segment Title is required.`;
+    }
+    if (!String(seg.text || '').trim()) {
+      return `Segment ${i + 1}: Lesson Transcript / Reading Text cannot be empty.`;
+    }
+
+    const ci = seg.checkin || {};
+    const prompt = String(ci.prompt || '').trim();
+    const nonEmptyOpts = (ci.options || []).map((o) => String(o || '').trim()).filter(Boolean);
+    if (prompt || nonEmptyOpts.length > 0) {
+      if (!prompt) {
+        return `Segment ${i + 1}: Question Prompt is required when check-in options are provided.`;
+      }
+      if (nonEmptyOpts.length < 2) {
+        return `Segment ${i + 1}: At least 2 non-empty answer options are required for a check-in question.`;
+      }
+    }
+  }
+  return '';
+}
 
 export default function InstructorModuleEditor() {
   const { courseId, moduleId } = useParams();
@@ -31,6 +56,16 @@ export default function InstructorModuleEditor() {
   });
 
   const [toastMessage, setToastMessage] = useState('');
+
+  const readinessSummary = useMemo(() => {
+    const evaluations = segments.map((s) => evaluateSegmentChecklist(s));
+    return {
+      altTextAll: evaluations.every((e) => e.altTextAdded),
+      questionsAll: evaluations.every((e) => e.questionAdded),
+      readyCount: evaluations.filter((e) => e.allPassed).length,
+      allPassed: evaluations.every((e) => e.allPassed),
+    };
+  }, [segments]);
 
   if (!course || !lesson || segments.length === 0) {
     return (
@@ -58,6 +93,7 @@ export default function InstructorModuleEditor() {
       prev.map((seg, i) => (i === activeIndex ? { ...seg, ...patch } : seg))
     );
     setToastMessage('');
+    setErrorMessage('');
   };
 
   const updateCheckinField = (patch) => {
@@ -69,6 +105,7 @@ export default function InstructorModuleEditor() {
       )
     );
     setToastMessage('');
+    setErrorMessage('');
   };
 
   const updateCheckinOption = (optIndex, value) => {
@@ -85,19 +122,15 @@ export default function InstructorModuleEditor() {
       })
     );
     setToastMessage('');
+    setErrorMessage('');
   };
 
-  const readinessSummary = useMemo(() => {
-    const evaluations = segments.map((s) => evaluateSegmentChecklist(s));
-    return {
-      altTextAll: evaluations.every((e) => e.altTextAdded),
-      questionsAll: evaluations.every((e) => e.questionAdded),
-      readyCount: evaluations.filter((e) => e.allPassed).length,
-      allPassed: evaluations.every((e) => e.allPassed),
-    };
-  }, [segments]);
-
   const handleSaveDraft = async () => {
+    const validationMsg = validateEditorSegments(segments);
+    if (validationMsg) {
+      return setErrorMessage(validationMsg);
+    }
+
     setSaving(true);
     setErrorMessage('');
     try {
@@ -112,6 +145,11 @@ export default function InstructorModuleEditor() {
 
   const handlePublishLesson = async () => {
     if (!readinessSummary.allPassed) return;
+    const validationMsg = validateEditorSegments(segments);
+    if (validationMsg) {
+      return setErrorMessage(validationMsg);
+    }
+
     setSaving(true);
     setErrorMessage('');
     try {
@@ -166,7 +204,7 @@ export default function InstructorModuleEditor() {
 
             <div className="inst-field">
               <label htmlFor="seg-title" className="inst-label">
-                Segment Title
+                Segment Title *
               </label>
               <input
                 id="seg-title"
@@ -179,7 +217,7 @@ export default function InstructorModuleEditor() {
 
             <div className="inst-field">
               <label htmlFor="seg-text" className="inst-label">
-                Lesson Transcript / Reading Text
+                Lesson Transcript / Reading Text *
               </label>
               <textarea
                 id="seg-text"

@@ -90,6 +90,59 @@ function fallbackChunkText(rawText, targetWords = 250, breakMode = 'sentence') {
   return chunks;
 }
 
+function validateUploadForm({ selectedCourseId, courseList, lessonTitle, segments, checkIns }) {
+  if (!selectedCourseId || !courseList.some((c) => String(c.id) === String(selectedCourseId))) {
+    return 'Please select a valid course from Assigned Courses.';
+  }
+
+  const cleanTitle = lessonTitle.trim();
+  if (!cleanTitle) {
+    return 'Lesson Title is required.';
+  }
+  if (cleanTitle.length < 3) {
+    return 'Lesson Title must be at least 3 characters long.';
+  }
+
+  if (!Array.isArray(segments) || segments.length === 0) {
+    return 'Please upload a file or paste lecture text to generate segments first.';
+  }
+
+  const emptySegIdx = segments.findIndex((s) => !String(s.text || '').trim());
+  if (emptySegIdx !== -1) {
+    return `Segment ${emptySegIdx + 1} cannot be empty. Enter text or merge it with an adjacent segment.`;
+  }
+
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i];
+    const ci = checkIns[seg.id];
+    if (!ci) continue;
+
+    const qText = (ci.questionText || '').trim();
+    const optA = (ci.optionA || '').trim();
+    const optB = (ci.optionB || '').trim();
+    const optC = (ci.optionC || '').trim();
+    const answer = (ci.correctAnswer || '').trim();
+
+    const hasAnyCheckInField = Boolean(qText || optA || optB || optC || answer);
+    if (!hasAnyCheckInField) continue;
+
+    if (!qText) {
+      return `Segment ${i + 1} check-in: Question prompt is required when options or answers are provided.`;
+    }
+    if (!optA || !optB) {
+      return `Segment ${i + 1} check-in: Both Option A and Option B are required.`;
+    }
+    if (answer) {
+      const validOptions = [optA, optB, optC].filter(Boolean).map((o) => o.toLowerCase());
+      if (!validOptions.includes(answer.toLowerCase())) {
+        return `Segment ${i + 1} check-in: Correct answer must match Option A, Option B, or Option C.`;
+      }
+    }
+  }
+
+  return '';
+}
+
 export default function InstructorUpload() {
   const { user } = useAuth() || {};
   const { courseId: routeCourseId } = useParams();
@@ -121,7 +174,7 @@ export default function InstructorUpload() {
   const [editingIndex, setEditingIndex] = useState(null);
   const [splittingIndex, setSplittingIndex] = useState(null);
   const [checkIns, setCheckIns] = useState({});
-
+  const [checkInFeedback, setCheckInFeedback] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [published, setPublished] = useState(null);
@@ -138,14 +191,16 @@ export default function InstructorUpload() {
               return prev;
             }
             if (
-              routeCourseId &&
-              routeCourseId !== 'default' &&
-              list.some((c) => String(c.id) === String(routeCourseId))
+              routeCourseId
+              && routeCourseId !== 'default'
+              && list.some((c) => String(c.id) === String(routeCourseId))
             ) {
               return String(routeCourseId);
             }
             return String(list[0].id);
           });
+        } else {
+          setSelectedCourseId('');
         }
       })
       .catch((err) => {
@@ -271,13 +326,15 @@ export default function InstructorUpload() {
 
   async function processSelectedFile(file) {
     if (!file) return;
+    setError('');
+    setPublished(null);
     setUploadedFile(file);
     setFileName(file.name);
 
     const lower = file.name.toLowerCase();
     const isVideoOrCaption =
-      file.type.startsWith('video/') ||
-      ['.mp4', '.webm', '.mov', '.mkv', '.avi', '.vtt', '.srt'].some((ext) =>
+      file.type.startsWith('video/')
+      || ['.mp4', '.webm', '.mov', '.mkv', '.avi', '.vtt', '.srt'].some((ext) =>
         lower.endsWith(ext)
       );
     setSourceType(isVideoOrCaption ? 'VIDEO' : 'PDF');
@@ -287,8 +344,8 @@ export default function InstructorUpload() {
     }
 
     if (
-      file.type.startsWith('video/') ||
-      ['.mp4', '.webm', '.mov', '.mkv', '.avi'].some((ext) => lower.endsWith(ext))
+      file.type.startsWith('video/')
+      || ['.mp4', '.webm', '.mov', '.mkv', '.avi'].some((ext) => lower.endsWith(ext))
     ) {
       if (!lectureText.trim()) {
         setError(
@@ -319,6 +376,8 @@ export default function InstructorUpload() {
 
   function handleTextChange(e) {
     const nextText = e.target.value;
+    setError('');
+    setPublished(null);
     setLectureText(nextText);
     if (!nextText.trim()) {
       setSegments([]);
@@ -334,6 +393,8 @@ export default function InstructorUpload() {
 
   function handleMergeWithPrevious(index) {
     if (index <= 0 || index >= segments.length) return;
+    setError('');
+    setPublished(null);
     const prev = segments[index - 1];
     const curr = segments[index];
     const mergedText = `${prev.text} ${curr.text}`.trim();
@@ -358,6 +419,8 @@ export default function InstructorUpload() {
     const sentences = splitSentencesClient(target.text);
     if (sentenceBoundaryIndex <= 0 || sentenceBoundaryIndex >= sentences.length) return;
 
+    setError('');
+    setPublished(null);
     const firstText = sentences.slice(0, sentenceBoundaryIndex).join(' ').trim();
     const secondText = sentences.slice(sentenceBoundaryIndex).join(' ').trim();
     const w1 = countWords(firstText);
@@ -389,6 +452,8 @@ export default function InstructorUpload() {
   }
 
   function handleUpdateSegmentField(index, field, value) {
+    setError('');
+    setPublished(null);
     setSegments((prev) =>
       prev.map((seg, idx) => {
         if (idx !== index) return seg;
@@ -404,6 +469,14 @@ export default function InstructorUpload() {
   }
 
   function updateCheckInField(segId, field, value) {
+    setError('');
+    setPublished(null);
+    setCheckInFeedback((prev) => {
+      if (!prev[segId]) return prev;
+      const next = { ...prev };
+      delete next[segId];
+      return next;
+    });
     setCheckIns((prev) => ({
       ...prev,
       [segId]: {
@@ -418,22 +491,71 @@ export default function InstructorUpload() {
     }));
   }
 
+  function handleSaveCheckInDraft(segId, segNumber) {
+    const ci = checkIns[segId] || {};
+    const qText = (ci.questionText || '').trim();
+    const optA = (ci.optionA || '').trim();
+    const optB = (ci.optionB || '').trim();
+    const optC = (ci.optionC || '').trim();
+    const answer = (ci.correctAnswer || '').trim();
+
+    if (!qText) {
+      setCheckInFeedback((prev) => ({
+        ...prev,
+        [segId]: { type: 'error', text: `Segment ${segNumber}: Question prompt is required.` },
+      }));
+      return;
+    }
+    if (!optA || !optB) {
+      setCheckInFeedback((prev) => ({
+        ...prev,
+        [segId]: { type: 'error', text: `Segment ${segNumber}: Both Option A and Option B are required.` },
+      }));
+      return;
+    }
+    if (answer) {
+      const validOptions = [optA, optB, optC].filter(Boolean).map((o) => o.toLowerCase());
+      if (!validOptions.includes(answer.toLowerCase())) {
+        setCheckInFeedback((prev) => ({
+          ...prev,
+          [segId]: {
+            type: 'error',
+            text: `Segment ${segNumber}: Correct answer must match Option A, Option B, or Option C.`,
+          },
+        }));
+        return;
+      }
+    }
+
+    setError('');
+    setCheckInFeedback((prev) => ({
+      ...prev,
+      [segId]: {
+        type: 'success',
+        text: `Check-in question for Segment ${segNumber} saved.`,
+      },
+    }));
+  }
+
   async function handleSaveSegments(e) {
     e.preventDefault();
     setError('');
+    setPublished(null);
+
+    const validationMsg = validateUploadForm({
+      selectedCourseId,
+      courseList,
+      lessonTitle,
+      segments,
+      checkIns,
+    });
+    if (validationMsg) {
+      return setError(validationMsg);
+    }
 
     const targetCourse = courseList.find((c) => String(c.id) === String(selectedCourseId));
-    if (!targetCourse) {
-      return setError('Please select a course from Assigned Courses.');
-    }
-    if (!lessonTitle.trim()) {
-      return setError('Please enter a Lesson Title.');
-    }
-    if (segments.length === 0) {
-      return setError('Please upload a file or paste lecture text to generate segments first.');
-    }
-
     setSubmitting(true);
+
     try {
       const totalMinutes = segments.reduce(
         (sum, s) => sum + (s.estimatedMinutes || estimateMinutes(s.wordCount)),
@@ -504,7 +626,7 @@ export default function InstructorUpload() {
         }
       }
 
-      await syncInstructorCoursesFromBackend(user?.id).catch(() => {});
+      await syncInstructorCoursesFromBackend(user?.id).catch((err) => { void err; });
 
       setPublished({
         courseId: targetCourse.id,
@@ -529,366 +651,441 @@ export default function InstructorUpload() {
   return (
     <div className="student-page">
       <main id="main-content" className="student-container" tabIndex={-1}>
-        <div className="student-breadcrumb-bar">
-          <Link
-            to={backCourseId ? `/instructor/courses/${backCourseId}` : '/instructor/dashboard'}
-            className="student-back-link"
-          >
-            ◂ Back to Course Lessons
-          </Link>
-        </div>
-
-        {published && (
-          <div
-            role="status"
-            className="student-feedback-banner student-feedback-banner--right"
-            style={{ marginBottom: '1rem' }}
-          >
-            <strong>Saved:</strong> {published.courseName} — {published.lessonTitle} (
-            {published.segmentCount} segments, ~{published.totalMinutes} min).{' '}
-            <Link
-              to={`/instructor/courses/${published.courseId}/modules/${published.lessonId}/edit`}
-              style={{ textDecoration: 'underline', fontWeight: 700 }}
-            >
-              Open in Segment Editor ▸
-            </Link>
+        {loadingCourses ? (
+          <div className="student-empty-box" role="status">
+            Loading assigned courses...
           </div>
-        )}
-
-        {error && (
-          <div role="alert" className="step-auth-alert">
-            {error}
+        ) : courseList.length === 0 ? (
+          <div className="student-empty-box">
+            <p>No courses are assigned yet.</p>
           </div>
-        )}
+        ) : (
+          <>
+            <div className="student-breadcrumb-bar">
+              <Link
+                to={backCourseId ? `/instructor/courses/${backCourseId}` : '/instructor/dashboard'}
+                className="student-back-link"
+              >
+                ◂ Back to {backCourseId ? 'Course Lessons' : 'Dashboard'}
+              </Link>
+            </div>
 
-        <form onSubmit={handleSaveSegments}>
-          <section className="inst-upload-card">
-            <h2 className="inst-upload-card__title">Upload Lecture Video or PDF Text</h2>
-            <p className="inst-upload-card__subtitle">
-              Select one of your courses and upload a lecture - STEP splits at sentence boundaries (~{targetWords} words each) and extracts key recaps.
-            </p>
-
-            <div className="inst-upload-row-two">
-              <div className="inst-field">
-                <label htmlFor="assigned-course-select" className="inst-label">
-                  Assigned Courses
-                </label>
-                <select
-                  id="assigned-course-select"
-                  className="inst-select"
-                  value={selectedCourseId}
-                  disabled={loadingCourses}
-                  onChange={(e) => setSelectedCourseId(e.target.value)}
-                >
-                  {loadingCourses && <option value="">Loading courses...</option>}
-                  {!loadingCourses && courseList.length === 0 && (
-                    <option value="">No courses available</option>
-                  )}
-                  {courseList.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.title}
-                    </option>
-                  ))}
-                </select>
+            {published && (
+              <div
+                role="status"
+                className="student-feedback-banner student-feedback-banner--right"
+                style={{ marginBottom: '1rem' }}
+              >
+                <strong>Saved:</strong> {published.courseName} - {published.lessonTitle} (
+                {published.segmentCount} segments, ~{published.totalMinutes} min).
               </div>
+            )}
 
-              <div className="inst-field">
-                <label htmlFor="lesson-title-input" className="inst-label">
-                  Lesson Title *
-                </label>
+            {error && (
+              <div role="alert" className="step-auth-alert">
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveSegments} noValidate>
+              <section className="inst-upload-card">
+                <h2 className="inst-upload-card__title">Upload Lecture Video or PDF Text</h2>
+                <p className="inst-upload-card__subtitle">
+                  Select a courses and upload a lecture.
+                </p>
+
+                <div className="inst-upload-row-two">
+                  <div className="inst-field">
+                    <label htmlFor="assigned-course-select" className="inst-label">
+                      Assigned Courses *
+                    </label>
+                    <select
+                      id="assigned-course-select"
+                      className="inst-select"
+                      value={selectedCourseId}
+                      onChange={(e) => {
+                        setSelectedCourseId(e.target.value);
+                        setError('');
+                        setPublished(null);
+                      }}
+                    >
+                      {courseList.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="inst-field">
+                    <label htmlFor="lesson-title-input" className="inst-label">
+                      Lesson Title *
+                    </label>
+                    <input
+                      id="lesson-title-input"
+                      type="text"
+                      className="inst-input"
+                      value={lessonTitle}
+                      onChange={(e) => {
+                        setLessonTitle(e.target.value);
+                        setError('');
+                        setPublished(null);
+                      }}
+                      placeholder="e.g., Lesson 1: Foundations of Memory"
+                    />
+                  </div>
+                </div>
+
                 <input
-                  id="lesson-title-input"
-                  type="text"
-                  className="inst-input"
-                  value={lessonTitle}
-                  onChange={(e) => setLessonTitle(e.target.value)}
-                  placeholder="e.g., Lesson 1: Foundations of Memory"
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,.txt,.md,.vtt,.srt,video/*,text/plain,application/pdf"
+                  style={{ display: 'none' }}
+                  onChange={handleFileInputChange}
                 />
-              </div>
-            </div>
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,.txt,.md,.vtt,.srt,video/*,text/plain,application/pdf"
-              style={{ display: 'none' }}
-              onChange={handleFileInputChange}
-            />
-
-            <div
-              role="button"
-              tabIndex={0}
-              className={`inst-upload-dropzone ${isDragging ? 'is-dragging' : ''}`}
-              onClick={() => fileInputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  fileInputRef.current?.click();
-                }
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
-            >
-              <div className="inst-upload-dropzone__title">
-                {fileName ? fileName : 'Drop lecture file here or click to browse'}
-              </div>
-              <div className="inst-upload-dropzone__sub">
-                {fileName
-                  ? `${sourceType} selected · Click to choose a different file`
-                  : 'Supports .TXT / .MD notes & transcripts, or .PDF / .MP4 metadata'}
-              </div>
-            </div>
-
-            <div className="inst-field" style={{ marginTop: '1.1rem' }}>
-              <label htmlFor="lecture-text-input" className="inst-label">
-                Lecture Text / Transcript ({countWords(lectureText)} words) *
-              </label>
-              <textarea
-                id="lecture-text-input"
-                className="inst-textarea"
-                rows={6}
-                value={lectureText}
-                onChange={handleTextChange}
-                placeholder="Paste lecture transcript or PDF notes here to auto-split into ~250-word segments..."
-              />
-            </div>
-
-            <div className="inst-parsing-card">
-              <div className="inst-parsing-card__title">Parsing Rules</div>
-
-              <div className="inst-upload-row-two">
-                <div className="inst-field">
-                  <label htmlFor="target-length-select" className="inst-label">
-                    Target segment length
-                  </label>
-                  <select
-                    id="target-length-select"
-                    className="inst-select"
-                    value={targetWords}
-                    onChange={(e) => {
-                      const nextWords = Number(e.target.value);
-                      setTargetWords(nextWords);
-                      if (uploadedFile || lectureText.trim()) {
-                        runChunkPreview({ words: nextWords });
-                      }
-                    }}
-                  >
-                    <option value={150}>~150 words (~1 min)</option>
-                    <option value={250}>~250 words (Recommended)</option>
-                    <option value={350}>~350 words (~2–3 min)</option>
-                  </select>
-                </div>
-
-                <div className="inst-field">
-                  <label htmlFor="break-points-select" className="inst-label">
-                    Break points
-                  </label>
-                  <select
-                    id="break-points-select"
-                    className="inst-select"
-                    value={breakMode}
-                    onChange={(e) => {
-                      const nextMode = e.target.value;
-                      setBreakMode(nextMode);
-                      if (uploadedFile || lectureText.trim()) {
-                        runChunkPreview({ mode: nextMode });
-                      }
-                    }}
-                  >
-                    <option value="sentence">End of sentence (Recommended)</option>
-                    <option value="paragraph">Paragraph breaks</option>
-                  </select>
-                </div>
-              </div>
-
-              <label className="inst-parsing-checkbox">
-                <input
-                  type="checkbox"
-                  checked={autoDraftCheckIns}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setAutoDraftCheckIns(checked);
-                    if (checked && segments.length > 0) {
-                      seedDraftCheckIns(segments, true);
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className={`inst-upload-dropzone ${isDragging ? 'is-dragging' : ''}`}
+                  onClick={() => fileInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
                     }
                   }}
-                />
-                <span>Auto-generate draft check-in questions</span>
-              </label>
-            </div>
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={handleDrop}
+                >
+                  <div className="inst-upload-dropzone__title">
+                    {fileName || 'Drop lecture file here or click to browse'}
+                  </div>
+                  <div className="inst-upload-dropzone__sub">
+                    {fileName
+                      ? `${sourceType} selected · Click to choose a different file`
+                      : 'Supports .TXT / .MD notes & transcripts, or .PDF / .MP4 metadata'}
+                  </div>
+                </div>
 
-            <div className="inst-upload-footer">
-              <button
-                type="submit"
-                className="student-primary-btn"
-                disabled={submitting || extracting || segments.length === 0}
-              >
-                {extracting
-                  ? 'Extracting & Chunking...'
-                  : submitting
-                    ? 'Saving Segments...'
-                    : `Save ${segments.length} Suggested Segments`}
-              </button>
-            </div>
-          </section>
-        </form>
+                <div className="inst-field" style={{ marginTop: '1.1rem' }}>
+                  <label htmlFor="lecture-text-input" className="inst-label">
+                    Lecture Text / Transcript ({countWords(lectureText)} words) *
+                  </label>
+                  <textarea
+                    id="lecture-text-input"
+                    className="inst-textarea"
+                    rows={6}
+                    value={lectureText}
+                    onChange={handleTextChange}
+                    placeholder="Paste lecture transcript or PDF notes here to auto-split into ~250-word segments..."
+                  />
+                </div>
 
-        {segments.length > 0 && (
-          <section className="inst-upload-card" style={{ marginTop: '1.25rem' }}>
-            <div className="inst-seg-preview-header">
-              <h2 className="inst-upload-card__title" style={{ margin: 0 }}>
-                Suggested Segments &amp; Break Points ({segments.length})
-              </h2>
-              <span className="student-step-counter">
-                {totalWords} words · ~{totalMinutes} min total
-              </span>
-            </div>
+                <div className="inst-parsing-card">
+                  <div className="inst-parsing-card__title">Parsing Rules</div>
 
-            <div className="inst-seg-preview-list">
-              {segments.map((seg, idx) => {
-                const sentences = splitSentencesClient(seg.text);
-                const isEditing = editingIndex === idx;
-                const isSplitting = splittingIndex === idx;
-                const ci = checkIns[seg.id] || {};
-
-                return (
-                  <article key={seg.id} className="inst-seg-preview-item">
-                    <div className="inst-seg-preview-header">
-                      <div className="inst-seg-preview-meta">
-                        <span className="inst-seg-preview-badge">Segment {idx + 1}</span>
-                        <span className="student-step-counter">
-                          {seg.wordCount} words · ~{seg.estimatedMinutes} min
-                        </span>
-                        {seg.startTime != null && seg.endTime != null && (
-                          <span className="student-step-counter">
-                            · {Math.floor(seg.startTime)}s–{Math.ceil(seg.endTime)}s
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="inst-seg-preview-meta">
-                        {idx > 0 && (
-                          <button
-                            type="button"
-                            className="student-ghost-btn student-ghost-btn--sm"
-                            onClick={() => handleMergeWithPrevious(idx)}
-                          >
-                            Merge with prev
-                          </button>
-                        )}
-                        {sentences.length > 1 && (
-                          <button
-                            type="button"
-                            className="student-ghost-btn student-ghost-btn--sm"
-                            onClick={() => setSplittingIndex(isSplitting ? null : idx)}
-                          >
-                            {isSplitting ? 'Cancel split' : 'Split break point'}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="student-ghost-btn student-ghost-btn--sm"
-                          onClick={() => setEditingIndex(isEditing ? null : idx)}
-                        >
-                          {isEditing ? 'Done' : 'Edit text'}
-                        </button>
-                      </div>
+                  <div className="inst-upload-row-two">
+                    <div className="inst-field">
+                      <label htmlFor="target-length-select" className="inst-label">
+                        Target segment length
+                      </label>
+                      <select
+                        id="target-length-select"
+                        className="inst-select"
+                        value={targetWords}
+                        onChange={(e) => {
+                          const nextWords = Number(e.target.value);
+                          setTargetWords(nextWords);
+                          if (uploadedFile || lectureText.trim()) {
+                            runChunkPreview({ words: nextWords });
+                          }
+                        }}
+                      >
+                        <option value={150}>~150 words (~1 min)</option>
+                        <option value={250}>~250 words (Recommended)</option>
+                        <option value={350}>~350 words (~2–3 min)</option>
+                      </select>
                     </div>
 
-                    {isSplitting && (
-                      <div className="inst-seg-split-box">
-                        <div className="inst-label">
-                          Choose a sentence boundary to split Segment {idx + 1}:
-                        </div>
-                        {sentences.slice(0, -1).map((sent, sIdx) => (
-                          <div key={sIdx} className="inst-seg-split-row">
-                            <p style={{ margin: '0 0 0.35rem', fontSize: '0.9rem' }}>{sent}</p>
+                    <div className="inst-field">
+                      <label htmlFor="break-points-select" className="inst-label">
+                        Break points
+                      </label>
+                      <select
+                        id="break-points-select"
+                        className="inst-select"
+                        value={breakMode}
+                        onChange={(e) => {
+                          const nextMode = e.target.value;
+                          setBreakMode(nextMode);
+                          if (uploadedFile || lectureText.trim()) {
+                            runChunkPreview({ mode: nextMode });
+                          }
+                        }}
+                      >
+                        <option value="sentence">End of sentence (Recommended)</option>
+                        <option value="paragraph">Paragraph breaks</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <label className="inst-parsing-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={autoDraftCheckIns}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setAutoDraftCheckIns(checked);
+                        if (checked && segments.length > 0) {
+                          seedDraftCheckIns(segments, true);
+                        }
+                      }}
+                    />
+                    <span>Auto-generate draft check-in questions</span>
+                  </label>
+                </div>
+
+                <div className="inst-upload-footer">
+                  <button
+                    type="submit"
+                    className="student-primary-btn"
+                    disabled={submitting || extracting || segments.length === 0}
+                  >
+                    {extracting
+                      ? 'Extracting & Chunking...'
+                      : submitting
+                        ? 'Saving Segments...'
+                        : `Save ${segments.length} Suggested Segments`}
+                  </button>
+                </div>
+              </section>
+            </form>
+
+            {segments.length > 0 && (
+              <section className="inst-upload-card" style={{ marginTop: '1.25rem' }}>
+                <div className="inst-seg-preview-header">
+                  <h2 className="inst-upload-card__title" style={{ margin: 0 }}>
+                    Suggested Segments &amp; Break Points ({segments.length})
+                  </h2>
+                  <span className="student-step-counter">
+                    {totalWords} words · ~{totalMinutes} min total
+                  </span>
+                </div>
+
+                <div className="inst-seg-preview-list">
+                  {segments.map((seg, idx) => {
+                    const sentences = splitSentencesClient(seg.text);
+                    const isEditing = editingIndex === idx;
+                    const isSplitting = splittingIndex === idx;
+                    const ci = checkIns[seg.id] || {};
+                    const ciStatus = checkInFeedback[seg.id];
+
+                    return (
+                      <article key={seg.id} className="inst-seg-preview-item">
+                        <div className="inst-seg-preview-header">
+                          <div className="inst-seg-preview-meta">
+                            <span className="inst-seg-preview-badge">Segment {idx + 1}</span>
+                            <span className="student-step-counter">
+                              {seg.wordCount} words · ~{seg.estimatedMinutes} min
+                            </span>
+                            {seg.startTime != null && seg.endTime != null && (
+                              <span className="student-step-counter">
+                                · {Math.floor(seg.startTime)}s–{Math.ceil(seg.endTime)}s
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="inst-seg-preview-meta">
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                className="student-ghost-btn student-ghost-btn--sm"
+                                onClick={() => handleMergeWithPrevious(idx)}
+                              >
+                                Merge with prev
+                              </button>
+                            )}
+                            {sentences.length > 1 && (
+                              <button
+                                type="button"
+                                className="student-ghost-btn student-ghost-btn--sm"
+                                onClick={() => setSplittingIndex(isSplitting ? null : idx)}
+                              >
+                                {isSplitting ? 'Cancel split' : 'Split break point'}
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="student-ghost-btn student-ghost-btn--sm"
-                              onClick={() => handleSplitAtSentence(idx, sIdx + 1)}
+                              onClick={() => setEditingIndex(isEditing ? null : idx)}
                             >
-                              ✂ Split after sentence {sIdx + 1}
+                              {isEditing ? 'Done' : 'Edit text'}
                             </button>
                           </div>
-                        ))}
-                      </div>
-                    )}
+                        </div>
 
-                    {isEditing ? (
-                      <div className="inst-field">
-                        <textarea
-                          className="inst-textarea"
-                          value={seg.text}
-                          onChange={(e) => handleUpdateSegmentField(idx, 'text', e.target.value)}
-                        />
-                      </div>
-                    ) : (
-                      <p className="inst-seg-preview-body">{seg.text}</p>
-                    )}
+                        {isSplitting && (
+                          <div className="inst-seg-split-box">
+                            <div className="inst-label">
+                              Choose a sentence boundary to split Segment {idx + 1}:
+                            </div>
+                            {sentences.slice(0, -1).map((sent, sIdx) => (
+                              <div key={sIdx} className="inst-seg-split-row">
+                                <p style={{ margin: '0 0 0.35rem', fontSize: '0.9rem' }}>{sent}</p>
+                                <button
+                                  type="button"
+                                  className="student-ghost-btn student-ghost-btn--sm"
+                                  onClick={() => handleSplitAtSentence(idx, sIdx + 1)}
+                                >
+                                  ✂ Split after sentence {sIdx + 1}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
 
-                    {autoDraftCheckIns && (
-                      <details className="inst-seg-checkin-details">
-                        <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: '0.9rem' }}>
-                          Draft Check-in Question for Segment {idx + 1}
-                        </summary>
-                        <div style={{ marginTop: '0.75rem' }}>
+                        {isEditing ? (
                           <div className="inst-field">
-                            <input
-                              type="text"
-                              className="inst-input"
-                              placeholder="Question prompt..."
-                              value={ci.questionText || ''}
-                              onChange={(e) =>
-                                updateCheckInField(seg.id, 'questionText', e.target.value)
-                              }
+                            <label htmlFor={`seg-edit-${seg.id}`} className="inst-label">
+                              Segment {idx + 1} Text
+                            </label>
+                            <textarea
+                              id={`seg-edit-${seg.id}`}
+                              className="inst-textarea"
+                              value={seg.text}
+                              onChange={(e) => handleUpdateSegmentField(idx, 'text', e.target.value)}
                             />
                           </div>
-                          <div className="inst-upload-row-two">
-                            <div className="inst-field">
-                              <input
-                                type="text"
-                                className="inst-input"
-                                placeholder="Option A (correct answer)"
-                                value={ci.optionA || ''}
-                                onChange={(e) =>
-                                  updateCheckInField(seg.id, 'optionA', e.target.value)
-                                }
-                              />
+                        ) : (
+                          <p className="inst-seg-preview-body">{seg.text}</p>
+                        )}
+
+                        {autoDraftCheckIns && (
+                          <details className="inst-seg-checkin-details">
+                            <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: '0.9rem' }}>
+                              Draft Check-in Question for Segment {idx + 1}
+                            </summary>
+                            <div style={{ marginTop: '0.75rem' }}>
+                              <div className="inst-field">
+                                <label htmlFor={`ci-q-${seg.id}`} className="inst-label">
+                                  Question prompt
+                                </label>
+                                <input
+                                  id={`ci-q-${seg.id}`}
+                                  type="text"
+                                  className="inst-input"
+                                  placeholder="Question prompt..."
+                                  value={ci.questionText || ''}
+                                  onChange={(e) =>
+                                    updateCheckInField(seg.id, 'questionText', e.target.value)
+                                  }
+                                />
+                              </div>
+
+                              <div className="inst-upload-row-two">
+                                <div className="inst-field">
+                                  <label htmlFor={`ci-a-${seg.id}`} className="inst-label">
+                                    Option A
+                                  </label>
+                                  <input
+                                    id={`ci-a-${seg.id}`}
+                                    type="text"
+                                    className="inst-input"
+                                    placeholder="Option A (correct answer)"
+                                    value={ci.optionA || ''}
+                                    onChange={(e) =>
+                                      updateCheckInField(seg.id, 'optionA', e.target.value)
+                                    }
+                                  />
+                                </div>
+                                <div className="inst-field">
+                                  <label htmlFor={`ci-b-${seg.id}`} className="inst-label">
+                                    Option B
+                                  </label>
+                                  <input
+                                    id={`ci-b-${seg.id}`}
+                                    type="text"
+                                    className="inst-input"
+                                    placeholder="Option B"
+                                    value={ci.optionB || ''}
+                                    onChange={(e) =>
+                                      updateCheckInField(seg.id, 'optionB', e.target.value)
+                                    }
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="inst-upload-row-two">
+                                <div className="inst-field">
+                                  <label htmlFor={`ci-ans-${seg.id}`} className="inst-label">
+                                    Correct answer (optional)
+                                  </label>
+                                  <input
+                                    id={`ci-ans-${seg.id}`}
+                                    type="text"
+                                    className="inst-input"
+                                    placeholder="Defaults to Option A"
+                                    value={ci.correctAnswer || ''}
+                                    onChange={(e) =>
+                                      updateCheckInField(seg.id, 'correctAnswer', e.target.value)
+                                    }
+                                  />
+                                </div>
+                                <div className="inst-field">
+                                  <label htmlFor={`ci-exp-${seg.id}`} className="inst-label">
+                                    Explanation
+                                  </label>
+                                  <input
+                                    id={`ci-exp-${seg.id}`}
+                                    type="text"
+                                    className="inst-input"
+                                    placeholder="Explanation..."
+                                    value={ci.explanation || ''}
+                                    onChange={(e) =>
+                                      updateCheckInField(seg.id, 'explanation', e.target.value)
+                                    }
+                                  />
+                                </div>
+                              </div>
+
+                              {ciStatus && (
+                                <p
+                                  role={ciStatus.type === 'error' ? 'alert' : 'status'}
+                                  className={
+                                    ciStatus.type === 'error'
+                                      ? 'step-auth-alert'
+                                      : 'step-auth-status'
+                                  }
+                                  style={{ marginTop: '0.65rem' }}
+                                >
+                                  {ciStatus.text}
+                                </p>
+                              )}
+
+                              <div style={{ marginTop: '0.75rem', display: 'flex', justifyContent: 'flex-end' }}>
+                                <button
+                                  type="button"
+                                  className="student-soft-btn"
+                                  onClick={() => handleSaveCheckInDraft(seg.id, idx + 1)}
+                                >
+                                  Save Check-in Question
+                                </button>
+                              </div>
                             </div>
-                            <div className="inst-field">
-                              <input
-                                type="text"
-                                className="inst-input"
-                                placeholder="Option B"
-                                value={ci.optionB || ''}
-                                onChange={(e) =>
-                                  updateCheckInField(seg.id, 'optionB', e.target.value)
-                                }
-                              />
-                            </div>
-                          </div>
-                          <input
-                            type="text"
-                            className="inst-input"
-                            placeholder="Explanation..."
-                            value={ci.explanation || ''}
-                            onChange={(e) =>
-                              updateCheckInField(seg.id, 'explanation', e.target.value)
-                            }
-                          />
-                        </div>
-                      </details>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          </section>
+                          </details>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </>
         )}
       </main>
     </div>

@@ -499,7 +499,7 @@ export async function publishLessonToBackend({
             optionC: 'Skipping directly to the end of the course without review',
             optionD: null,
             correctAnswer: correctOpt,
-            explanation: `Correct — ${correctOpt}`,
+            explanation: `Correct. ${correctOpt}`,
           }),
         }
       );
