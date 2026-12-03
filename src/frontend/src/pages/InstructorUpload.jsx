@@ -172,7 +172,6 @@ function fallbackChunkText(rawText, targetWords = 250, breakMode = 'sentence') {
   return chunks;
 }
 
-<<<<<<< HEAD
 function validateUploadForm({ selectedCourseId, courseList, lessonTitle, segments, checkIns }) {
   if (!selectedCourseId || !courseList.some((c) => String(c.id) === String(selectedCourseId))) {
     return 'Please select a valid course from Assigned Courses.';
@@ -223,7 +222,9 @@ function validateUploadForm({ selectedCourseId, courseList, lessonTitle, segment
     }
   }
 
-=======
+  return '';
+}
+
 function snapSegmentsToSentenceBoundaries(rawSegments, targetWords = 250) {
   if (!Array.isArray(rawSegments) || rawSegments.length === 0) return [];
 
@@ -280,7 +281,6 @@ function getInputQualityWarning(rawText, segmentsList) {
   if (segmentsList.length > 0 && !/[.!?]/.test(cleaned)) {
     return 'No sentence-ending punctuation (. ! ?) detected; chunks were grouped by length rather than sentence boundaries.';
   }
->>>>>>> pr-34-chunking
   return '';
 }
 
@@ -495,10 +495,7 @@ export default function InstructorUpload() {
   async function processSelectedFile(file) {
     if (!file) return;
     setError('');
-<<<<<<< HEAD
     setPublished(null);
-=======
->>>>>>> pr-34-chunking
     setUploadedFile(file);
     setFileName(file.name);
 
@@ -550,7 +547,6 @@ export default function InstructorUpload() {
     setError('');
     setPublished(null);
     setLectureText(nextText);
-    setError('');
     const cleaned = cleanTranscriptInput(nextText);
     if (!cleaned) {
       setSegments([]);
@@ -729,8 +725,6 @@ export default function InstructorUpload() {
     }
 
     const targetCourse = courseList.find((c) => String(c.id) === String(selectedCourseId));
-<<<<<<< HEAD
-=======
     if (!targetCourse) {
       return setError('Please select a course from Assigned Courses.');
     }
@@ -747,7 +741,6 @@ export default function InstructorUpload() {
       );
     }
 
->>>>>>> pr-34-chunking
     setSubmitting(true);
 
     try {
@@ -821,7 +814,9 @@ export default function InstructorUpload() {
         }
       }
 
-      await syncInstructorCoursesFromBackend(user?.id).catch((err) => { void err; });
+      await syncInstructorCoursesFromBackend(user?.id).catch((err) => {
+        void err;
+      });
 
       setPublished({
         courseId: targetCourse.id,
@@ -848,39 +843,16 @@ export default function InstructorUpload() {
   return (
     <div className="student-page">
       <main id="main-content" className="student-container" tabIndex={-1}>
-<<<<<<< HEAD
         {loadingCourses ? (
           <div className="student-empty-box" role="status">
             Loading assigned courses...
-=======
-        <div className="student-breadcrumb-bar">
-          <Link
-            to={backCourseId ? `/instructor/courses/${backCourseId}` : '/instructor/dashboard'}
-            className="student-back-link"
-          >
-            ◂ Back to Course Lessons
-          </Link>
-        </div>
-
-        {published && (
-          <div
-            role="status"
-            className="student-feedback-banner student-feedback-banner--right"
-            style={{ marginBottom: '1rem' }}
-          >
-            <strong>Saved:</strong> {published.courseName} - {published.lessonTitle} (
-            {published.segmentCount} segments, ~{published.totalMinutes} min).{' '}
-            <Link
-              to={`/instructor/courses/${published.courseId}/modules/${published.lessonId}/edit`}
-              style={{ textDecoration: 'underline', fontWeight: 700 }}
-            >
-              Open in Segment Editor ▸
-            </Link>
->>>>>>> pr-34-chunking
           </div>
         ) : courseList.length === 0 ? (
           <div className="student-empty-box">
             <p>No courses are assigned yet.</p>
+            <Link to="/instructor/dashboard" className="student-back-link">
+              ◂ Back to Dashboard
+            </Link>
           </div>
         ) : (
           <>
@@ -900,7 +872,13 @@ export default function InstructorUpload() {
                 style={{ marginBottom: '1rem' }}
               >
                 <strong>Saved:</strong> {published.courseName} - {published.lessonTitle} (
-                {published.segmentCount} segments, ~{published.totalMinutes} min).
+                {published.segmentCount} segments, ~{published.totalMinutes} min).{' '}
+                <Link
+                  to={`/instructor/courses/${published.courseId}/modules/${published.lessonId}/edit`}
+                  style={{ textDecoration: 'underline', fontWeight: 700 }}
+                >
+                  Open in Segment Editor ▸
+                </Link>
               </div>
             )}
 
@@ -914,7 +892,7 @@ export default function InstructorUpload() {
               <section className="inst-upload-card">
                 <h2 className="inst-upload-card__title">Upload Lecture Video or PDF Text</h2>
                 <p className="inst-upload-card__subtitle">
-                  Select a courses and upload a lecture.
+                  Select a course and upload a lecture.
                 </p>
 
                 <div className="inst-upload-row-two">
@@ -967,7 +945,6 @@ export default function InstructorUpload() {
                   onChange={handleFileInputChange}
                 />
 
-<<<<<<< HEAD
                 <div
                   role="button"
                   tabIndex={0}
@@ -977,121 +954,6 @@ export default function InstructorUpload() {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       fileInputRef.current?.click();
-=======
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,.txt,.md,.vtt,.srt,video/*,text/plain,application/pdf"
-              style={{ display: 'none' }}
-              onChange={handleFileInputChange}
-            />
-
-            <div
-              role="button"
-              tabIndex={0}
-              className={`inst-upload-dropzone ${isDragging ? 'is-dragging' : ''}`}
-              onClick={() => fileInputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  fileInputRef.current?.click();
-                }
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
-            >
-              <div className="inst-upload-dropzone__title">
-                {fileName ? fileName : 'Drop lecture file here or click to browse'}
-              </div>
-              <div className="inst-upload-dropzone__sub">
-                {fileName
-                  ? `${sourceType} selected · Click to choose a different file`
-                  : 'Supports .TXT / .MD notes & transcripts, or .PDF / .MP4 metadata'}
-              </div>
-            </div>
-
-            <div className="inst-field" style={{ marginTop: '1.1rem' }}>
-              <label htmlFor="lecture-text-input" className="inst-label">
-                Lecture Text / Transcript ({cleanedWordCount} words) *
-              </label>
-              <textarea
-                id="lecture-text-input"
-                className="inst-textarea"
-                rows={6}
-                value={lectureText}
-                onChange={handleTextChange}
-                placeholder="Paste lecture transcript or PDF notes here to auto-split into ~250-word segments..."
-              />
-            </div>
-
-            {qualityWarning && (
-              <div role="status" className="student-feedback-banner" style={{ marginBottom: '0.9rem' }}>
-                {qualityWarning}
-              </div>
-            )}
-
-            <div className="inst-parsing-card">
-              <div className="inst-parsing-card__title">Parsing Rules</div>
-
-              <div className="inst-upload-row-two">
-                <div className="inst-field">
-                  <label htmlFor="target-length-select" className="inst-label">
-                    Target segment length
-                  </label>
-                  <select
-                    id="target-length-select"
-                    className="inst-select"
-                    value={targetWords}
-                    onChange={(e) => {
-                      const nextWords = Number(e.target.value);
-                      setTargetWords(nextWords);
-                      if (uploadedFile || cleanTranscriptInput(lectureText)) {
-                        runChunkPreview({ words: nextWords });
-                      }
-                    }}
-                  >
-                    <option value={150}>~150 words (~1 min)</option>
-                    <option value={250}>~250 words (Recommended)</option>
-                    <option value={350}>~350 words (~2–3 min)</option>
-                  </select>
-                </div>
-
-                <div className="inst-field">
-                  <label htmlFor="break-points-select" className="inst-label">
-                    Break points
-                  </label>
-                  <select
-                    id="break-points-select"
-                    className="inst-select"
-                    value={breakMode}
-                    onChange={(e) => {
-                      const nextMode = e.target.value;
-                      setBreakMode(nextMode);
-                      if (uploadedFile || cleanTranscriptInput(lectureText)) {
-                        runChunkPreview({ mode: nextMode });
-                      }
-                    }}
-                  >
-                    <option value="sentence">End of sentence (Recommended)</option>
-                    <option value="paragraph">Paragraph breaks</option>
-                  </select>
-                </div>
-              </div>
-
-              <label className="inst-parsing-checkbox">
-                <input
-                  type="checkbox"
-                  checked={autoDraftCheckIns}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setAutoDraftCheckIns(checked);
-                    if (checked && segments.length > 0) {
-                      seedDraftCheckIns(segments, true);
->>>>>>> pr-34-chunking
                     }
                   }}
                   onDragOver={(e) => {
@@ -1113,7 +975,7 @@ export default function InstructorUpload() {
 
                 <div className="inst-field" style={{ marginTop: '1.1rem' }}>
                   <label htmlFor="lecture-text-input" className="inst-label">
-                    Lecture Text / Transcript ({countWords(lectureText)} words) *
+                    Lecture Text / Transcript ({cleanedWordCount} words) *
                   </label>
                   <textarea
                     id="lecture-text-input"
@@ -1125,7 +987,12 @@ export default function InstructorUpload() {
                   />
                 </div>
 
-<<<<<<< HEAD
+                {qualityWarning && (
+                  <div role="status" className="student-feedback-banner" style={{ marginBottom: '0.9rem' }}>
+                    {qualityWarning}
+                  </div>
+                )}
+
                 <div className="inst-parsing-card">
                   <div className="inst-parsing-card__title">Parsing Rules</div>
 
@@ -1141,7 +1008,7 @@ export default function InstructorUpload() {
                         onChange={(e) => {
                           const nextWords = Number(e.target.value);
                           setTargetWords(nextWords);
-                          if (uploadedFile || lectureText.trim()) {
+                          if (uploadedFile || cleanTranscriptInput(lectureText)) {
                             runChunkPreview({ words: nextWords });
                           }
                         }}
@@ -1150,68 +1017,6 @@ export default function InstructorUpload() {
                         <option value={250}>~250 words (Recommended)</option>
                         <option value={350}>~350 words (~2–3 min)</option>
                       </select>
-=======
-        {segments.length > 0 && (
-          <section className="inst-upload-card" style={{ marginTop: '1.25rem' }}>
-            <div className="inst-seg-preview-header">
-              <h2 className="inst-upload-card__title" style={{ margin: 0 }}>
-                Suggested Segments &amp; Break Points ({segments.length})
-              </h2>
-              <span className="student-step-counter">
-                {totalWords} words · ~{Math.max(1, totalMinutes)} min total
-              </span>
-            </div>
-
-            <div className="inst-seg-preview-list">
-              {segments.map((seg, idx) => {
-                const sentences = splitSentencesClient(seg.text);
-                const isEditing = editingIndex === idx;
-                const isSplitting = splittingIndex === idx;
-                const ci = checkIns[seg.id] || {};
-
-                return (
-                  <article key={seg.id} className="inst-seg-preview-item">
-                    <div className="inst-seg-preview-header">
-                      <div className="inst-seg-preview-meta">
-                        <span className="inst-seg-preview-badge">Segment {idx + 1}</span>
-                        <span className="student-step-counter">
-                          {seg.wordCount} words · ~{seg.estimatedMinutes || 1} min
-                        </span>
-                        {seg.startTime != null && seg.endTime != null && (
-                          <span className="student-step-counter">
-                            · {Math.floor(seg.startTime)}s–{Math.ceil(seg.endTime)}s
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="inst-seg-preview-meta">
-                        {idx > 0 && (
-                          <button
-                            type="button"
-                            className="student-ghost-btn student-ghost-btn--sm"
-                            onClick={() => handleMergeWithPrevious(idx)}
-                          >
-                            Merge with prev
-                          </button>
-                        )}
-                        {sentences.length > 1 && (
-                          <button
-                            type="button"
-                            className="student-ghost-btn student-ghost-btn--sm"
-                            onClick={() => setSplittingIndex(isSplitting ? null : idx)}
-                          >
-                            {isSplitting ? 'Cancel split' : 'Split break point'}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="student-ghost-btn student-ghost-btn--sm"
-                          onClick={() => setEditingIndex(isEditing ? null : idx)}
-                        >
-                          {isEditing ? 'Done' : 'Edit text'}
-                        </button>
-                      </div>
->>>>>>> pr-34-chunking
                     </div>
 
                     <div className="inst-field">
@@ -1225,7 +1030,7 @@ export default function InstructorUpload() {
                         onChange={(e) => {
                           const nextMode = e.target.value;
                           setBreakMode(nextMode);
-                          if (uploadedFile || lectureText.trim()) {
+                          if (uploadedFile || cleanTranscriptInput(lectureText)) {
                             runChunkPreview({ mode: nextMode });
                           }
                         }}
@@ -1275,7 +1080,7 @@ export default function InstructorUpload() {
                     Suggested Segments &amp; Break Points ({segments.length})
                   </h2>
                   <span className="student-step-counter">
-                    {totalWords} words · ~{totalMinutes} min total
+                    {totalWords} words · ~{Math.max(1, totalMinutes)} min total
                   </span>
                 </div>
 
@@ -1293,7 +1098,7 @@ export default function InstructorUpload() {
                           <div className="inst-seg-preview-meta">
                             <span className="inst-seg-preview-badge">Segment {idx + 1}</span>
                             <span className="student-step-counter">
-                              {seg.wordCount} words · ~{seg.estimatedMinutes} min
+                              {seg.wordCount} words · ~{seg.estimatedMinutes || 1} min
                             </span>
                             {seg.startTime != null && seg.endTime != null && (
                               <span className="student-step-counter">

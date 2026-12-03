@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
 import {
@@ -13,14 +13,6 @@ import '../styles/student.css';
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2];
 
-<<<<<<< HEAD
-function formatSeconds(sec) {
-  const safe = Math.max(0, Math.floor(Number(sec) || 0));
-  const m = Math.floor(safe / 60);
-  const s = String(safe % 60).padStart(2, '0');
-  return `${m}:${s}`;
-}
-=======
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'had', 'her', 'was',
   'one', 'our', 'out', 'day', 'get', 'has', 'him', 'his', 'how', 'man', 'new', 'now',
@@ -34,6 +26,13 @@ const STOP_WORDS = new Set([
   'part', 'component', 'components', 'thing', 'things', 'going', 'able', 'based',
   'used', 'using', 'done', 'made', 'work', 'works', 'working', 'even', 'still',
 ]);
+
+function formatSeconds(sec) {
+  const safe = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(safe / 60);
+  const s = String(safe % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
 
 function cleanDisplayText(raw) {
   return String(raw || '')
@@ -238,12 +237,6 @@ function buildWordTokens(text) {
   return tokens;
 }
 
-export default function LessonPage() {
-  const { segmentId } = useParams();
-  const navigate = useNavigate();
-  const { user } = useAuth();
->>>>>>> pr-34-chunking
-
 function parseTimestamp(h, m, s, ms) {
   return (Number(h || 0) * 3600) + (Number(m) * 60) + Number(s) + (Number(ms) / 1000);
 }
@@ -388,11 +381,6 @@ function SegmentPlayer({
       : formats[0];
 
   const isAlreadyDone = studentState.completedSegmentIds.includes(segment.id);
-  const hasCheckIn = Boolean(
-    segment?.checkin?.question &&
-    Array.isArray(segment?.checkin?.options) &&
-    segment.checkin.options.length > 0
-  );
 
   const [activeFormat, setActiveFormat] = useState(initialFormat);
   const [textMode, setTextMode] = useState('full');
@@ -403,17 +391,12 @@ function SegmentPlayer({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-<<<<<<< HEAD
   const [captionsEnabled, setCaptionsEnabled] = useState(true);
   const [transcriptQuery, setTranscriptQuery] = useState('');
   const [audioSeconds, setAudioSeconds] = useState(() =>
     segment.startTime != null ? Math.floor(Number(segment.startTime)) : 0
   );
-=======
-  const [showTranscript, setShowTranscript] = useState(true);
-  const [audioSeconds, setAudioSeconds] = useState(0);
   const [activeWordIndex, setActiveWordIndex] = useState(-1);
->>>>>>> pr-34-chunking
   const totalAudioSeconds = (segment?.durationMin || 2) * 60;
 
   const [segmentDone, setSegmentDone] = useState(isAlreadyDone);
@@ -421,34 +404,11 @@ function SegmentPlayer({
   const [submitted, setSubmitted] = useState(false);
   const [lessonCompleted, setLessonCompleted] = useState(false);
   const headingRef = useRef(null);
-<<<<<<< HEAD
   const videoRef = useRef(null);
   const checkInRef = useRef(null);
+  const listenSessionRef = useRef(0);
 
   const effectiveIsPlaying = Boolean(isPlaying && !studentState.lowStim);
-
-  const searchableCues = useMemo(
-    () => buildSearchableCues(lesson, segment, lessonSegments),
-    [lesson, segment, lessonSegments]
-  );
-
-  const filteredCues = useMemo(() => {
-    const q = transcriptQuery.trim().toLowerCase();
-    if (!q) return searchableCues;
-    return searchableCues.filter((cue) => cue.text.toLowerCase().includes(q));
-  }, [searchableCues, transcriptQuery]);
-
-  const activeCaptionCue = useMemo(() => {
-    if (searchableCues.length === 0) return null;
-    const match = searchableCues.find(
-      (c) => audioSeconds >= c.startTime && audioSeconds <= (c.endTime || c.startTime + 8)
-    );
-    return match || searchableCues[0];
-  }, [searchableCues, audioSeconds]);
-
-  const stopSpeech = useCallback(() => {
-=======
-  const listenSessionRef = useRef(0);
 
   const fullListenText = useMemo(
     () => cleanDisplayText(segment?.text || ''),
@@ -480,16 +440,40 @@ function SegmentPlayer({
     [segment, fullListenText, visualKeyTerms]
   );
 
+  const hasCheckIn = Boolean(
+    checkInData?.question &&
+    Array.isArray(checkInData?.options) &&
+    checkInData.options.length > 0
+  );
+
   const wordTokens = useMemo(() => buildWordTokens(fullListenText), [fullListenText]);
 
-  const stopSpeech = () => {
+  const searchableCues = useMemo(
+    () => buildSearchableCues(lesson, segment, lessonSegments),
+    [lesson, segment, lessonSegments]
+  );
+
+  const filteredCues = useMemo(() => {
+    const q = transcriptQuery.trim().toLowerCase();
+    if (!q) return searchableCues;
+    return searchableCues.filter((cue) => cue.text.toLowerCase().includes(q));
+  }, [searchableCues, transcriptQuery]);
+
+  const activeCaptionCue = useMemo(() => {
+    if (searchableCues.length === 0) return null;
+    const match = searchableCues.find(
+      (c) => audioSeconds >= c.startTime && audioSeconds <= (c.endTime || c.startTime + 8)
+    );
+    return match || searchableCues[0];
+  }, [searchableCues, audioSeconds]);
+
+  const stopSpeech = useCallback(() => {
     listenSessionRef.current += 1;
->>>>>>> pr-34-chunking
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
     setIsSpeaking(false);
-<<<<<<< HEAD
+    setActiveWordIndex(-1);
   }, []);
 
   const revealCheckIn = useCallback(() => {
@@ -500,94 +484,82 @@ function SegmentPlayer({
     });
   }, []);
 
+  const findWordIndexAtChar = useCallback(
+    (charPos) => {
+      for (let i = 0; i < wordTokens.length; i += 1) {
+        const tok = wordTokens[i];
+        if (charPos >= tok.start && charPos <= tok.end + 1) {
+          return tok.wordIndex;
+        }
+      }
+      return -1;
+    },
+    [wordTokens]
+  );
+
+  const startListenSpeech = useCallback(
+    (rate = speed, startSec = audioSeconds) => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window) || !fullListenText) {
+        setLiveAnnouncement('Audio speech is not supported in this browser.');
+        return;
+      }
+
+      const sessionId = listenSessionRef.current + 1;
+      listenSessionRef.current = sessionId;
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+
+      const progressRatio =
+        totalAudioSeconds > 0 ? Math.min(Math.max(startSec / totalAudioSeconds, 0), 0.98) : 0;
+      const rawOffset = Math.floor(fullListenText.length * progressRatio);
+      let charOffset = 0;
+      if (rawOffset > 0) {
+        const spaceIdx = fullListenText.indexOf(' ', rawOffset);
+        charOffset = spaceIdx !== -1 ? spaceIdx + 1 : rawOffset;
+      }
+
+      const spokenText =
+        charOffset > 0 && charOffset < fullListenText.length
+          ? fullListenText.slice(charOffset)
+          : fullListenText;
+
+      const initialWord = findWordIndexAtChar(charOffset);
+      setActiveWordIndex(initialWord);
+
+      const utterance = new SpeechSynthesisUtterance(spokenText);
+      utterance.rate = rate;
+      utterance.onboundary = (event) => {
+        if (listenSessionRef.current !== sessionId) return;
+        if (event.name && event.name !== 'word') return;
+        if (typeof event.charIndex === 'number') {
+          const idx = findWordIndexAtChar(charOffset + event.charIndex);
+          if (idx !== -1) {
+            setActiveWordIndex(idx);
+          }
+        }
+      };
+      utterance.onend = () => {
+        if (listenSessionRef.current !== sessionId) return;
+        setIsPlaying(false);
+        setAudioSeconds(totalAudioSeconds);
+        setActiveWordIndex(-1);
+        revealCheckIn();
+      };
+      utterance.onerror = () => {
+        if (listenSessionRef.current !== sessionId) return;
+        setIsPlaying(false);
+        setActiveWordIndex(-1);
+      };
+
+      window.speechSynthesis.speak(utterance);
+    },
+    [audioSeconds, findWordIndexAtChar, fullListenText, revealCheckIn, speed, totalAudioSeconds]
+  );
+
   useEffect(() => {
     if (videoRef.current && segment.startTime != null) {
       videoRef.current.currentTime = Number(segment.startTime);
     }
-=======
-    setActiveWordIndex(-1);
-  };
-
-  const findWordIndexAtChar = (charPos) => {
-    for (let i = 0; i < wordTokens.length; i += 1) {
-      const tok = wordTokens[i];
-      if (charPos >= tok.start && charPos <= tok.end + 1) {
-        return tok.wordIndex;
-      }
-    }
-    return -1;
-  };
-
-  const startListenSpeech = (rate = speed, startSec = audioSeconds) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !fullListenText) {
-      setLiveAnnouncement('Audio speech is not supported in this browser.');
-      return;
-    }
-
-    const sessionId = listenSessionRef.current + 1;
-    listenSessionRef.current = sessionId;
-    window.speechSynthesis.cancel();
-    setIsSpeaking(false);
-
-    const progressRatio =
-      totalAudioSeconds > 0 ? Math.min(Math.max(startSec / totalAudioSeconds, 0), 0.98) : 0;
-    const rawOffset = Math.floor(fullListenText.length * progressRatio);
-    let charOffset = 0;
-    if (rawOffset > 0) {
-      const spaceIdx = fullListenText.indexOf(' ', rawOffset);
-      charOffset = spaceIdx !== -1 ? spaceIdx + 1 : rawOffset;
-    }
-
-    const spokenText =
-      charOffset > 0 && charOffset < fullListenText.length
-        ? fullListenText.slice(charOffset)
-        : fullListenText;
-
-    const initialWord = findWordIndexAtChar(charOffset);
-    setActiveWordIndex(initialWord);
-
-    const utterance = new SpeechSynthesisUtterance(spokenText);
-    utterance.rate = rate;
-    utterance.onboundary = (event) => {
-      if (listenSessionRef.current !== sessionId) return;
-      if (event.name && event.name !== 'word') return;
-      if (typeof event.charIndex === 'number') {
-        const idx = findWordIndexAtChar(charOffset + event.charIndex);
-        if (idx !== -1) {
-          setActiveWordIndex(idx);
-        }
-      }
-    };
-    utterance.onend = () => {
-      if (listenSessionRef.current !== sessionId) return;
-      setIsPlaying(false);
-      setAudioSeconds(totalAudioSeconds);
-      setActiveWordIndex(-1);
-    };
-    utterance.onerror = () => {
-      if (listenSessionRef.current !== sessionId) return;
-      setIsPlaying(false);
-      setActiveWordIndex(-1);
-    };
-
-    window.speechSynthesis.speak(utterance);
-  };
-
-  useEffect(() => {
-    if (!segment || !course) return;
-    stopSpeech();
-    const nextFmt = formats.includes(studentState.preferredFormat)
-      ? studentState.preferredFormat
-      : formats[0];
-    setActiveFormat(nextFmt);
-    setTextMode('full');
-    setSelectedOption(null);
-    setSubmitted(false);
-    setLessonCompleted(false);
-    setIsPlaying(false);
-    setAudioSeconds(0);
-    setActiveWordIndex(-1);
->>>>>>> pr-34-chunking
 
     updateStudentState((prev) => {
       if (
@@ -611,35 +583,29 @@ function SegmentPlayer({
     }
 
     return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopSpeech();
     };
-  }, [course.id, segment.id, segment.startTime]);
+  }, [course.id, segment.id, segment.startTime, stopSpeech]);
 
   useEffect(() => {
-<<<<<<< HEAD
     const videoEl = videoRef.current;
     if (!videoEl || !videoEl.textTracks) return;
     for (let i = 0; i < videoEl.textTracks.length; i += 1) {
       videoEl.textTracks[i].mode = captionsEnabled ? 'showing' : 'hidden';
-=======
-    return () => stopSpeech();
-  }, []);
-
-  useEffect(() => {
-    if (studentState.lowStim && isPlaying) {
-      setIsPlaying(false);
-      stopSpeech();
->>>>>>> pr-34-chunking
     }
   }, [captionsEnabled, activeFormat]);
 
   useEffect(() => {
-    if (studentState.lowStim && videoRef.current && !videoRef.current.paused) {
-      videoRef.current.pause();
+    if (studentState.lowStim) {
+      if (videoRef.current && !videoRef.current.paused) {
+        videoRef.current.pause();
+      }
+      if (isPlaying) {
+        setIsPlaying(false);
+        stopSpeech();
+      }
     }
-  }, [studentState.lowStim]);
+  }, [studentState.lowStim, isPlaying, stopSpeech]);
 
   useEffect(() => {
     if (!effectiveIsPlaying || (activeFormat === 'Watch' && lesson?.videoUrl)) {
@@ -649,11 +615,8 @@ function SegmentPlayer({
       setAudioSeconds((prev) => {
         if (prev + 1 >= totalAudioSeconds) {
           setIsPlaying(false);
-<<<<<<< HEAD
-          revealCheckIn();
-=======
           setActiveWordIndex(-1);
->>>>>>> pr-34-chunking
+          revealCheckIn();
           return totalAudioSeconds;
         }
         return prev + 1;
@@ -738,6 +701,12 @@ function SegmentPlayer({
 
   const handleListenSeekChange = (nextSec) => {
     setAudioSeconds(nextSec);
+    if (nextSec >= totalAudioSeconds) {
+      setIsPlaying(false);
+      stopSpeech();
+      revealCheckIn();
+      return;
+    }
     if (isPlaying) {
       startListenSpeech(speed, nextSec);
     }
@@ -791,7 +760,6 @@ function SegmentPlayer({
 
   const handleNext = () => {
     stopSpeech();
-<<<<<<< HEAD
 
     if (!segmentDone && hasCheckIn) {
       setIsPlaying(false);
@@ -802,9 +770,6 @@ function SegmentPlayer({
       return;
     }
 
-=======
-    setIsPlaying(false);
->>>>>>> pr-34-chunking
     const alreadyDone = studentState.completedSegmentIds.includes(segment.id);
     const nextCompleted = alreadyDone
       ? studentState.completedSegmentIds
@@ -846,8 +811,7 @@ function SegmentPlayer({
   };
 
   const prevSegment = segmentIndex > 0 ? lessonSegments[segmentIndex - 1] : null;
-<<<<<<< HEAD
-  const isCorrect = selectedOption === segment.checkin?.correctIndex;
+  const isCorrect = selectedOption === checkInData.correctIndex;
 
   const primaryButtonLabel =
     !segmentDone && hasCheckIn
@@ -927,14 +891,6 @@ function SegmentPlayer({
       )}
     </div>
   );
-=======
-  const isCorrect = selectedOption === checkInData.correctIndex;
-  const formatTime = (sec) => {
-    const m = Math.floor(sec / 60);
-    const s = String(sec % 60).padStart(2, '0');
-    return `${m}:${s}`;
-  };
->>>>>>> pr-34-chunking
 
   return (
     <div className="student-page">
@@ -1187,13 +1143,8 @@ function SegmentPlayer({
                 <button
                   type="button"
                   className="student-primary-btn student-primary-btn--sm"
-<<<<<<< HEAD
                   aria-label={effectiveIsPlaying ? 'Pause audio' : 'Play audio'}
-                  onClick={() => setIsPlaying((p) => !p)}
-=======
-                  aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
                   onClick={handleToggleListenPlay}
->>>>>>> pr-34-chunking
                 >
                   {effectiveIsPlaying ? '⏸ Pause' : '▶ Play'}
                 </button>
@@ -1205,15 +1156,7 @@ function SegmentPlayer({
                   value={audioSeconds}
                   aria-label="Audio seek position"
                   className="student-audio-seek"
-<<<<<<< HEAD
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    setAudioSeconds(val);
-                    if (val >= totalAudioSeconds) revealCheckIn();
-                  }}
-=======
                   onChange={(e) => handleListenSeekChange(Number(e.target.value))}
->>>>>>> pr-34-chunking
                 />
 
                 <span className="student-audio-time">
@@ -1247,16 +1190,12 @@ function SegmentPlayer({
 
               {captionsEnabled && (
                 <div className="student-captions-box">
-<<<<<<< HEAD
-                  <span className="student-captions-box__tag">Live Captions</span>
-                  <p className="student-lesson-text">{activeCaptionCue?.text || segment.text}</p>
-=======
                   <span className="student-captions-box__tag">Live Captions &amp; Transcript</span>
                   <p className="student-lesson-text">
                     {wordTokens.map((tok) => {
-                      const isCurrent = isPlaying && tok.wordIndex === activeWordIndex;
+                      const isCurrent = effectiveIsPlaying && tok.wordIndex === activeWordIndex;
                       const isSpoken =
-                        isPlaying && activeWordIndex >= 0 && tok.wordIndex < activeWordIndex;
+                        effectiveIsPlaying && activeWordIndex >= 0 && tok.wordIndex < activeWordIndex;
                       return (
                         <React.Fragment key={tok.wordIndex}>
                           <span
@@ -1280,7 +1219,6 @@ function SegmentPlayer({
                       );
                     })}
                   </p>
->>>>>>> pr-34-chunking
                 </div>
               )}
 
@@ -1334,16 +1272,15 @@ function SegmentPlayer({
               Check-in
             </span>
 
-<<<<<<< HEAD
             <fieldset className="student-fieldset">
-              <legend className="student-legend">Q: {segment.checkin.question}</legend>
+              <legend className="student-legend">Q: {checkInData.question}</legend>
 
               <div className="student-radio-list">
-                {segment.checkin.options.map((opt, idx) => {
+                {checkInData.options.map((opt, idx) => {
                   const checked = selectedOption === idx;
                   return (
                     <label
-                      key={opt}
+                      key={`${idx}-${opt}`}
                       className={`student-radio-option ${
                         checked ? 'student-radio-option--selected' : ''
                       }`}
@@ -1375,7 +1312,7 @@ function SegmentPlayer({
                 }`}
               >
                 {isCorrect ? (
-                  <span>✓ {segment.checkin.explanation}</span>
+                  <span>✓ {checkInData.explanation}</span>
                 ) : (
                   <span>
                     Not quite. Try another option above or review the lesson text, then continue when ready.
@@ -1385,57 +1322,6 @@ function SegmentPlayer({
             )}
           </section>
         )}
-=======
-          <fieldset className="student-fieldset">
-            <legend className="student-legend">Q: {checkInData.question}</legend>
-
-            <div className="student-radio-list">
-              {checkInData.options.map((opt, idx) => {
-                const checked = selectedOption === idx;
-                return (
-                  <label
-                    key={`${idx}-${opt}`}
-                    className={`student-radio-option ${
-                      checked ? 'student-radio-option--selected' : ''
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name={`checkin-${segment.id}`}
-                      checked={checked}
-                      onChange={() => {
-                        setSelectedOption(idx);
-                        setSubmitted(true);
-                      }}
-                    />
-                    <span>{opt}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-
-          {submitted && selectedOption !== null && (
-            <div
-              role="status"
-              aria-live="polite"
-              className={`student-feedback-banner ${
-                isCorrect
-                  ? 'student-feedback-banner--right'
-                  : 'student-feedback-banner--wrong'
-              }`}
-            >
-              {isCorrect ? (
-                <span>✓ {checkInData.explanation}</span>
-              ) : (
-                <span>
-                  Not quite — try another option above or review the lesson text, then continue when ready.
-                </span>
-              )}
-            </div>
-          )}
-        </section>
->>>>>>> pr-34-chunking
 
         {lessonCompleted && (
           <div role="status" className="student-feedback-banner student-feedback-banner--right">
