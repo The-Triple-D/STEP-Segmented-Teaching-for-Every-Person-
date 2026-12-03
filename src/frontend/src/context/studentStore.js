@@ -26,12 +26,75 @@ export const DEFAULT_PREFS = {
   preferredFormat: 'Read',
 };
 
+function sanitizeSegment(seg) {
+  if (!seg || typeof seg !== 'object') return seg;
+  const cleanText = String(seg.text || '')
+    .replace(/\s+#{1,6}\s+/g, ' ')
+    .replace(/^#{1,6}\s+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  let cleanConcise = String(seg.conciseText || '')
+    .replace(/\s+#{1,6}\s+/g, ' ')
+    .replace(/^#{1,6}\s+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (cleanConcise && !/[.!?]["')\]]*$/.test(cleanConcise)) {
+    const lastSpace = cleanConcise.lastIndexOf(' ');
+    cleanConcise = `${lastSpace > 0 ? cleanConcise.slice(0, lastSpace).trim() : cleanConcise}.`;
+  }
+
+  let cleanTitle = String(seg.title || '')
+    .replace(/\s+#{1,6}\s+/g, ' ')
+    .replace(/^#{1,6}\s+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (cleanTitle.endsWith('...') && !cleanTitle.endsWith('....')) {
+    const words = cleanTitle.slice(0, -3).trim().split(/\s+/).filter(Boolean);
+    if (words.length >= 2) {
+      cleanTitle = `${words.slice(0, -1).join(' ')}...`;
+    }
+  }
+
+  return {
+    ...seg,
+    title: cleanTitle || seg.title,
+    text: cleanText || seg.text,
+    conciseText: cleanConcise || undefined,
+  };
+}
+
+function sanitizeCourses(coursesList) {
+  if (!Array.isArray(coursesList)) return [];
+  return coursesList.map((course) => {
+    const listKey = Array.isArray(course.lessons)
+      ? 'lessons'
+      : Array.isArray(course.modules)
+        ? 'modules'
+        : null;
+    if (!listKey) return course;
+
+    return {
+      ...course,
+      [listKey]: course[listKey].map((lesson) => ({
+        ...lesson,
+        segments: Array.isArray(lesson.segments)
+          ? lesson.segments.map(sanitizeSegment)
+          : [],
+      })),
+    };
+  });
+}
+
 export function getActiveCourses() {
-  return getCachedCourses() || [];
+  return sanitizeCourses(getCachedCourses() || []);
 }
 
 export async function syncCoursesFromBackend(signal) {
-  return await fetchStudentCoursesFromBackend(signal);
+  const loaded = await fetchStudentCoursesFromBackend(signal);
+  return sanitizeCourses(loaded);
 }
 
 function getUserStateKey() {
@@ -140,7 +203,9 @@ export function updateStudentState(updater) {
 }
 
 export function findCourseAndSegment(segmentId, coursesList = null) {
-  const activeCourses = Array.isArray(coursesList) ? coursesList : getActiveCourses();
+  const activeCourses = Array.isArray(coursesList)
+    ? sanitizeCourses(coursesList)
+    : getActiveCourses();
 
   if (segmentId) {
     for (const course of activeCourses) {
@@ -197,7 +262,9 @@ export function computeBadges(state = getStudentState(), coursesList = null) {
     : 0;
   const streakDays = Number(state?.streakDays) || 0;
 
-  const activeCourses = Array.isArray(coursesList) ? coursesList : getActiveCourses();
+  const activeCourses = Array.isArray(coursesList)
+    ? sanitizeCourses(coursesList)
+    : getActiveCourses();
   const anyCourseComplete = activeCourses.some((course) => {
     const { completedCount: done, totalCount } = getCourseProgress(
       course,
