@@ -1,12 +1,12 @@
 # STEP (Segmented Teaching for Every Person)
 
-STEP (Segmented Teaching for Every Person) is a web-based learning platform designed to complement an existing LMS. It transforms long lecture videos and text-heavy PDFs into short, structured, and accessible micro-lessons with quick check-in questions, multi-format delivery, and calm progress tracking—helping college students with diverse learning needs and attention challenges start, sustain focus, and retain what they learn.
+STEP (Segmented Teaching for Every Person) is a web-based learning platform designed to complement an existing LMS. It transforms long lecture videos and text-heavy PDFs into short, structured, and accessible micro-lessons with quick check-in questions, multi-format delivery, and calm progress tracking, helping college students with diverse learning needs and attention challenges start, sustain focus, and retain what they learn.
 
 ---
 
 ## Pain Point
 
-College students who struggle to sustain focus or process dense, unstructured course materials often lose attention and miss key concepts because traditional LMS platforms rely heavily on static resources such as text-heavy PDFs and long lecture videos. Without clear structure, natural stopping points, or immediate feedback, these formats make it harder to initiate tasks, maintain engagement, and retain what was covered, leading to digital fatigue and incomplete coursework. Meanwhile, interactive tools that attempt to improve engagement often lack essential accessibility support—such as screen reader compatibility, full keyboard navigation, and captioning—or introduce distracting, time-pressured mechanics that overwhelm learners with sensory or cognitive sensitivities.
+College students who struggle to sustain focus or process dense, unstructured course materials often lose attention and miss key concepts because traditional LMS platforms rely heavily on static resources such as text-heavy PDFs and long lecture videos. Without clear structure, natural stopping points, or immediate feedback, these formats make it harder to initiate tasks, maintain engagement, and retain what was covered, leading to digital fatigue and incomplete coursework. Meanwhile, interactive tools that attempt to improve engagement often lack essential accessibility support, such as screen reader compatibility, full keyboard navigation, and captioning, or introduce distracting, time-pressured mechanics that overwhelm learners with sensory or cognitive sensitivities.
 
 ---
 
@@ -29,7 +29,7 @@ Students who rely on assistive technology or alternative formats, including:
 ## Proposed Solution
 
 ### How a Lesson Works
-Instead of opening a 50-minute lecture or a 40-page PDF all at once, the student sees a short, structured segment with an estimated completion time. Behind the scenes, the system suggests natural break points roughly every 250 words at sentence boundaries, and the instructor reviews and refines them before publishing. The student watches, reads, or listens for a few minutes, answers one quick check-in question, and receives immediate explanatory feedback before moving forward—with the ability to pause and resume exactly where they left off.
+Instead of opening a 50-minute lecture or a 40-page PDF all at once, the student sees a short, structured segment with an estimated completion time. Behind the scenes, the system suggests natural break points roughly every 250 words at sentence boundaries, and the instructor reviews and refines them before publishing. The student watches, reads, or listens for a few minutes, answers one quick check-in question, and receives immediate explanatory feedback before moving forward, with the ability to pause and resume exactly where they left off.
 
 ### Multiple Formats
 Because learners process information differently and sensory or cognitive preferences can vary from day to day, students can switch at any moment between:
@@ -37,13 +37,13 @@ Because learners process information differently and sensory or cognitive prefer
 - **Read:** Full segment text or a concise summary with built-in text-to-speech and playback speed controls.
 - **Listen:** Audio playback with live captions, word-by-word tracking, and adjustable speed (`0.75x`–`2x`).
 
-Display preferences—including font size (`85%`–`160%`), line spacing (`1.0`–`3.0`), high contrast, and low-stimulation mode—persist automatically across courses so the content adapts to the learner.
+Display preferences, including font size (`85%`–`160%`), line spacing (`1.0`–`3.0`), high contrast, and low-stimulation mode, persist automatically across courses so the content adapts to the learner.
 
 ### Calm Progress Tracking
 Motivation is supported through quiet, self-paced visibility of progress. Students track completed segments, maintain a daily study streak, view their weekly rhythm, earn effort-based points (`+10` per completed segment), and unlock milestone badges for consistency. The design deliberately avoids leaderboards, countdown timers, and flashing effects so progress feels like steady, calm momentum.
 
 ### Accessible by Design
-The interface is built to align with **Web Content Accessibility Guidelines (WCAG) 2.1 Level AA**. Students who navigate by keyboard, use screen readers, or rely on captions and high-contrast themes can complete every activity—from lesson playback and searchable transcripts to check-in questions and progress tracking—independently.
+The interface is built to align with **Web Content Accessibility Guidelines (WCAG) 2.1 Level AA**. Students who navigate by keyboard, use screen readers, or rely on captions and high-contrast themes can complete every activity, from lesson playback and searchable transcripts to check-in questions and progress tracking, independently.
 
 ---
 
@@ -113,12 +113,14 @@ The interface is built to align with **Web Content Accessibility Guidelines (WCA
 ```bash
 git clone [https://github.com/](https://github.com/)<your-org-or-username>/STEP-Segmented-Teaching-for-Every-Person-.git
 cd STEP-Segmented-Teaching-for-Every-Person-
-
+```
 ###2. Configure the Database
+```properties
 spring.datasource.url=jdbc:mysql://localhost:3306/step_db?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC
 spring.datasource.username=your_mysql_username
 spring.datasource.password=your_mysql_password
 spring.jpa.hibernate.ddl-auto=update
+```
 
 ###3. Run Backend and Frontend
 - **Backend:**
