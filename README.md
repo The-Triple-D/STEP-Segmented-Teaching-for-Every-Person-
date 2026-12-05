@@ -124,12 +124,12 @@ spring.jpa.hibernate.ddl-auto=update
 
 ### 3. Run Backend and Frontend
 - **Backend:**
-cd src/backend
+cd src/backend >> 
 ./mvnw spring-boot:run
 
--**Frontend:**
+- **Frontend:**
 cd src/frontend
-npm install
+npm install >> 
 npm run dev
 
 # Task Board Link
