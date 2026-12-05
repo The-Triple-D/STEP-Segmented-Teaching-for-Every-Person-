@@ -114,7 +114,7 @@ The interface is built to align with **Web Content Accessibility Guidelines (WCA
 git clone [https://github.com/](https://github.com/)<your-org-or-username>/STEP-Segmented-Teaching-for-Every-Person-.git
 cd STEP-Segmented-Teaching-for-Every-Person-
 ```
-###2. Configure the Database
+### 2. Configure the Database
 ```properties
 spring.datasource.url=jdbc:mysql://localhost:3306/step_db?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=UTC
 spring.datasource.username=your_mysql_username
@@ -122,7 +122,7 @@ spring.datasource.password=your_mysql_password
 spring.jpa.hibernate.ddl-auto=update
 ```
 
-###3. Run Backend and Frontend
+### 3. Run Backend and Frontend
 - **Backend:**
 cd src/backend
 ./mvnw spring-boot:run
