@@ -409,13 +409,7 @@ function SegmentPlayer({
   const checkInRef = useRef(null);
   const listenSessionRef = useRef(0);
 
-  const effectiveIsPlaying = Boolean(isPlaying && !lowStim);
-
-  useEffect(() => {
-    if (formats.includes(uiPreferredFormat)) {
-      setActiveFormat(uiPreferredFormat);
-    }
-  }, [uiPreferredFormat]);
+  const effectiveIsPlaying = Boolean(isPlaying);
 
   const fullListenText = useMemo(
     () => cleanDisplayText(segment?.text || ''),
@@ -562,6 +556,12 @@ function SegmentPlayer({
   );
 
   useEffect(() => {
+    if (formats.includes(uiPreferredFormat)) {
+      setActiveFormat(uiPreferredFormat);
+    }
+  }, [uiPreferredFormat]);
+
+  useEffect(() => {
     if (videoRef.current && segment.startTime != null) {
       videoRef.current.currentTime = Number(segment.startTime);
     }
@@ -601,16 +601,13 @@ function SegmentPlayer({
   }, [captionsEnabled, activeFormat]);
 
   useEffect(() => {
-    if (lowStim) {
-      if (videoRef.current && !videoRef.current.paused) {
-        videoRef.current.pause();
-      }
-      if (isPlaying) {
-        setIsPlaying(false);
-        stopSpeech();
-      }
+    if (!lowStim) return;
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
     }
-  }, [lowStim, isPlaying, stopSpeech]);
+    setIsPlaying(false);
+    stopSpeech();
+  }, [lowStim, stopSpeech]);
 
   useEffect(() => {
     if (!effectiveIsPlaying || (activeFormat === 'Watch' && lesson?.videoUrl)) {
@@ -955,7 +952,7 @@ function SegmentPlayer({
               {!isVideoLesson ? (
                 <div className="student-empty-box" role="status">
                   <p style={{ margin: '0 0 0.75rem' }}>
-                    No video is available for this lesson.
+                    No video is available for this lesson. It was uploaded as a reading/PDF lesson.
                   </p>
                   <button
                     type="button"
