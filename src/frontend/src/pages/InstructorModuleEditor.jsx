@@ -155,7 +155,7 @@ export default function InstructorModuleEditor() {
     try {
       await updateLessonSegments(course.id, lesson.id, segments, 'published');
       setLessonStatus('published');
-      setToastMessage(`${lesson.title} published to MySQL. Students can now access it.`);
+      setToastMessage(`${lesson.title} is now Published.`);
     } catch (err) {
       setErrorMessage(err.message || 'Could not publish lesson.');
     } finally {

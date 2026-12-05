@@ -11,8 +11,46 @@ const DEFAULT_PREFERENCES = {
   preferredFormat: 'TEXT',
 }
 
+export function formatEnumToUi(formatEnum) {
+  switch (String(formatEnum || '').toUpperCase()) {
+    case 'AUDIO':
+      return 'Listen'
+    case 'TRANSCRIPT':
+      return 'Watch'
+    case 'TEXT':
+    default:
+      return 'Read'
+  }
+}
+
+export function uiFormatToEnum(uiFormat) {
+  switch (String(uiFormat || '').toLowerCase()) {
+    case 'listen':
+    case 'audio':
+      return 'AUDIO'
+    case 'watch':
+    case 'transcript':
+      return 'TRANSCRIPT'
+    case 'read':
+    case 'text':
+    default:
+      return 'TEXT'
+  }
+}
+
+function normalizePreferences(raw) {
+  const merged = {
+    ...DEFAULT_PREFERENCES,
+    ...(raw || {}),
+  }
+  if (!['TEXT', 'AUDIO', 'TRANSCRIPT'].includes(merged.preferredFormat)) {
+    merged.preferredFormat = 'TEXT'
+  }
+  return merged
+}
+
 function PreferencesSession({ children, studentUserId }) {
-  const [preferences, setPreferences] = useState({ ...DEFAULT_PREFERENCES })
+  const [preferences, setPreferences] = useState(() => normalizePreferences())
   const [studentId, setStudentId] = useState(null)
   const [preferenceId, setPreferenceId] = useState(null)
   const [loading, setLoading] = useState(Boolean(studentUserId))
@@ -52,10 +90,7 @@ function PreferencesSession({ children, studentUserId }) {
           const { id, ...values } = result.preferences
 
           setPreferenceId(id)
-          setPreferences({
-            ...DEFAULT_PREFERENCES,
-            ...values,
-          })
+          setPreferences(normalizePreferences(values))
         }
       } catch (err) {
         if (controller.signal.aborted) return
@@ -76,10 +111,15 @@ function PreferencesSession({ children, studentUserId }) {
   async function updatePreferences(changes) {
     if (loading || savingRef.current) return false
 
-    const updated = {
-      ...preferences,
-      ...changes,
+    const normalizedChanges = { ...changes }
+    if ('preferredFormat' in normalizedChanges) {
+      normalizedChanges.preferredFormat = uiFormatToEnum(normalizedChanges.preferredFormat)
     }
+
+    const updated = normalizePreferences({
+      ...preferences,
+      ...normalizedChanges,
+    })
 
     if (!studentUserId) {
       setPreferences(updated)
@@ -96,16 +136,13 @@ function PreferencesSession({ children, studentUserId }) {
       const saved = await savePreferences(
         studentId,
         preferenceId,
-        preferenceId ? changes : updated
+        preferenceId ? normalizedChanges : updated
       )
 
       const { id, ...values } = saved
 
       setPreferenceId(id)
-      setPreferences({
-        ...DEFAULT_PREFERENCES,
-        ...values,
-      })
+      setPreferences(normalizePreferences(values))
 
       return true
     } catch (err) {
@@ -122,6 +159,7 @@ function PreferencesSession({ children, studentUserId }) {
 
   const value = {
     preferences,
+    uiPreferredFormat: formatEnumToUi(preferences.preferredFormat),
     studentId,
     preferenceId,
     loading,

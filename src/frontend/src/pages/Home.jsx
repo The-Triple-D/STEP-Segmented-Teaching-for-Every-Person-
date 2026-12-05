@@ -1,25 +1,24 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
+import { usePreferences } from '../context/usePreferences.js';
 import {
   computeBadges,
   findCourseAndSegment,
   getActiveCourses,
   getCourseProgress,
-  getDisplayPrefs,
   getStudentState,
   syncCoursesFromBackend,
   syncProgressFromBackend,
-  updateDisplayPrefs,
 } from '../context/studentStore';
 
 export default function Home() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { uiPreferredFormat, updatePreferences, canEdit } = usePreferences();
   const [state, setState] = useState(() => getStudentState());
   const [courses, setCourses] = useState(() => getActiveCourses());
   const [loading, setLoading] = useState(true);
-  const [prefs, setPrefs] = useState(() => getDisplayPrefs());
 
   useEffect(() => {
     const controller = new AbortController();
@@ -56,9 +55,8 @@ export default function Home() {
 
   const unlockedBadges = computeBadges(state, courses).filter((b) => b.unlocked).length;
 
-  const handleFormatSelect = (format) => {
-    const updated = updateDisplayPrefs({ preferredFormat: format });
-    setPrefs(updated);
+  const handleFormatSelect = async (format) => {
+    await updatePreferences({ preferredFormat: format });
     if (hasStarted && resumeSegment) {
       navigate(`/lessons/${resumeSegment.id}`);
     }
@@ -85,14 +83,15 @@ export default function Home() {
 
             <div className="student-continue-card__actions">
               <div className="student-format-chips" role="group" aria-label="Preferred format">
-                {['Read', 'Listen', 'Visual'].map((fmt) => (
+                {['Read', 'Listen'].map((fmt) => (
                   <button
                     key={fmt}
                     type="button"
+                    disabled={!canEdit}
                     className={`student-chip-btn ${
-                      prefs.preferredFormat === fmt ? 'student-chip-btn--active' : ''
+                      uiPreferredFormat === fmt ? 'student-chip-btn--active' : ''
                     }`}
-                    aria-pressed={prefs.preferredFormat === fmt}
+                    aria-pressed={uiPreferredFormat === fmt}
                     onClick={() => handleFormatSelect(fmt)}
                   >
                     {fmt}

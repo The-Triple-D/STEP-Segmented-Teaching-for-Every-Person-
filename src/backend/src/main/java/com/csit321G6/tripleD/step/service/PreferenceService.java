@@ -1,5 +1,9 @@
 package com.csit321G6.tripleD.step.service;
 
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -11,11 +15,10 @@ import com.csit321G6.tripleD.step.entity.StudentEntity;
 import com.csit321G6.tripleD.step.repository.PreferenceRepository;
 import com.csit321G6.tripleD.step.repository.StudentRepository;
 
-import java.util.List;
-import java.util.Set;
-
 @Service
 public class PreferenceService {
+
+    private static final Set<String> ALLOWED_FORMATS = Set.of("TEXT", "AUDIO", "TRANSCRIPT");
 
     @Autowired
     private PreferenceRepository preferenceRepository;
@@ -40,10 +43,11 @@ public class PreferenceService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Preferences not configured for student ID: " + studentId));
     }
 
-        public StudentEntity getStudentByUserId(String userId) {
-            return studentRepository.findByUser_Id(userId)
+    public StudentEntity getStudentByUserId(String userId) {
+        return studentRepository.findByUser_Id(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Student not found with user ID: " + userId));
     }
+
     public PreferenceEntity createPreference(String studentId, PreferenceEntity preference) {
         StudentEntity student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Student not found with ID: " + studentId));
@@ -56,7 +60,7 @@ public class PreferenceService {
         if (preference.getLineSpacing() == null) preference.setLineSpacing(1.5);
         if (preference.getHighContrast() == null) preference.setHighContrast(false);
         if (preference.getLowStimulation() == null) preference.setLowStimulation(false);
-        if (preference.getPreferredFormat() == null) preference.setPreferredFormat("TEXT");
+        preference.setPreferredFormat(normalizeFormat(preference.getPreferredFormat()));
 
         validatePreference(preference);
         preference.setStudent(student);
@@ -71,7 +75,9 @@ public class PreferenceService {
         if (details.getLineSpacing() != null) existing.setLineSpacing(details.getLineSpacing());
         if (details.getHighContrast() != null) existing.setHighContrast(details.getHighContrast());
         if (details.getLowStimulation() != null) existing.setLowStimulation(details.getLowStimulation());
-        if (details.getPreferredFormat() != null) existing.setPreferredFormat(details.getPreferredFormat());
+        if (details.getPreferredFormat() != null) {
+            existing.setPreferredFormat(normalizeFormat(details.getPreferredFormat()));
+        }
 
         validatePreference(existing);
         return preferenceRepository.save(existing);
@@ -82,6 +88,17 @@ public class PreferenceService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Preference not found with ID: " + id);
         }
         preferenceRepository.deleteById(id);
+    }
+
+    private String normalizeFormat(String format) {
+        if (format == null || format.isBlank()) {
+            return "TEXT";
+        }
+        String upper = format.trim().toUpperCase(Locale.ROOT);
+        if ("VISUAL_SUMMARY".equals(upper)) {
+            return "TEXT";
+        }
+        return upper;
     }
 
     private void validatePreference(PreferenceEntity preference) {
@@ -102,8 +119,7 @@ public class PreferenceService {
         }
 
         if (preference.getPreferredFormat() == null ||
-                !Set.of("TEXT", "AUDIO", "TRANSCRIPT", "VISUAL_SUMMARY")
-                        .contains(preference.getPreferredFormat())) {
+                !ALLOWED_FORMATS.contains(preference.getPreferredFormat())) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Invalid preferred format");
         }
