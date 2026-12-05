@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
+import { usePreferences } from '../context/usePreferences.js';
 import {
   findCourseAndSegment,
   getActiveCourses,
@@ -165,12 +166,6 @@ function trimToSentenceBoundary(sentence, maxWords = 24) {
     : slice.trim();
 
   return `${base.replace(/[.!?]+$/, '')}.`;
-}
-
-function buildVisualPoints(fullText, summaryText) {
-  const source = cleanDisplayText(summaryText || fullText);
-  const sentences = splitIntoSentences(source);
-  return sentences.slice(0, 3).map((s) => trimToSentenceBoundary(s, 22));
 }
 
 function buildEnhancedCheckIn(segment, fullText, keyTerms) {
@@ -363,6 +358,9 @@ function SegmentPlayer({
   studentState,
   setStudentState,
   user,
+  preferences,
+  uiPreferredFormat,
+  updatePreferences,
 }) {
   const navigate = useNavigate();
 
@@ -370,19 +368,22 @@ function SegmentPlayer({
     String(lesson?.sourceType || '').toUpperCase() === 'VIDEO' ||
     Boolean(lesson?.videoUrl);
 
-  const formats =
-    segment.formats ||
-    (isVideoLesson ? ['Watch', 'Read', 'Listen', 'Visual'] : ['Read', 'Listen', 'Visual']);
+  const formats = ['Read', 'Listen', 'Watch'];
 
-  const initialFormat = formats.includes(studentState.preferredFormat)
-    ? studentState.preferredFormat
-    : isVideoLesson
-      ? 'Watch'
-      : formats[0];
+  const resolveDefaultFormat = useCallback(() => {
+    if (uiPreferredFormat === 'Watch') {
+      return isVideoLesson ? 'Watch' : 'Read';
+    }
+    if (formats.includes(uiPreferredFormat)) {
+      return uiPreferredFormat;
+    }
+    return isVideoLesson ? 'Watch' : 'Read';
+  }, [uiPreferredFormat, isVideoLesson]);
 
   const isAlreadyDone = studentState.completedSegmentIds.includes(segment.id);
+  const lowStim = Boolean(preferences?.lowStimulation);
 
-  const [activeFormat, setActiveFormat] = useState(initialFormat);
+  const [activeFormat, setActiveFormat] = useState(resolveDefaultFormat);
   const [textMode, setTextMode] = useState('full');
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
 
@@ -408,7 +409,13 @@ function SegmentPlayer({
   const checkInRef = useRef(null);
   const listenSessionRef = useRef(0);
 
-  const effectiveIsPlaying = Boolean(isPlaying && !studentState.lowStim);
+  const effectiveIsPlaying = Boolean(isPlaying && !lowStim);
+
+  useEffect(() => {
+    if (formats.includes(uiPreferredFormat)) {
+      setActiveFormat(uiPreferredFormat);
+    }
+  }, [uiPreferredFormat]);
 
   const fullListenText = useMemo(
     () => cleanDisplayText(segment?.text || ''),
@@ -420,7 +427,7 @@ function SegmentPlayer({
     [segment?.conciseText, fullListenText]
   );
 
-  const visualKeyTerms = useMemo(
+  const keyTerms = useMemo(
     () => extractKeyTerms(fullListenText, 4),
     [fullListenText]
   );
@@ -430,14 +437,9 @@ function SegmentPlayer({
     [segment?.title, fullListenText, segment?.number, segmentIndex]
   );
 
-  const visualPoints = useMemo(
-    () => buildVisualPoints(fullListenText, conciseSummaryText),
-    [fullListenText, conciseSummaryText]
-  );
-
   const checkInData = useMemo(
-    () => buildEnhancedCheckIn(segment, fullListenText, visualKeyTerms),
-    [segment, fullListenText, visualKeyTerms]
+    () => buildEnhancedCheckIn(segment, fullListenText, keyTerms),
+    [segment, fullListenText, keyTerms]
   );
 
   const hasCheckIn = Boolean(
@@ -480,9 +482,12 @@ function SegmentPlayer({
     setSegmentDone(true);
     setLiveAnnouncement('Segment completed. Check-in question is now available.');
     window.requestAnimationFrame(() => {
-      checkInRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      checkInRef.current?.scrollIntoView({
+        behavior: lowStim ? 'auto' : 'smooth',
+        block: 'center',
+      });
     });
-  }, []);
+  }, [lowStim]);
 
   const findWordIndexAtChar = useCallback(
     (charPos) => {
@@ -596,7 +601,7 @@ function SegmentPlayer({
   }, [captionsEnabled, activeFormat]);
 
   useEffect(() => {
-    if (studentState.lowStim) {
+    if (lowStim) {
       if (videoRef.current && !videoRef.current.paused) {
         videoRef.current.pause();
       }
@@ -605,7 +610,7 @@ function SegmentPlayer({
         stopSpeech();
       }
     }
-  }, [studentState.lowStim, isPlaying, stopSpeech]);
+  }, [lowStim, isPlaying, stopSpeech]);
 
   useEffect(() => {
     if (!effectiveIsPlaying || (activeFormat === 'Watch' && lesson?.videoUrl)) {
@@ -716,7 +721,7 @@ function SegmentPlayer({
     setIsPlaying(false);
     stopSpeech();
     setActiveFormat(fmt);
-    setStudentState(updateStudentState({ preferredFormat: fmt }));
+    updatePreferences({ preferredFormat: fmt });
     setLiveAnnouncement(`${fmt} format selected.`);
   };
 
@@ -729,12 +734,12 @@ function SegmentPlayer({
     setAudioSeconds(targetSec);
     if (videoRef.current) {
       videoRef.current.currentTime = targetSec;
-      if (!studentState.lowStim) {
+      if (!lowStim) {
         videoRef.current.play().catch((err) => {
           void err;
         });
       }
-    } else if (!studentState.lowStim) {
+    } else if (!lowStim) {
       setIsPlaying(true);
     }
     setLiveAnnouncement(`Jumped to ${formatSeconds(targetSec)}.`);
@@ -947,115 +952,132 @@ function SegmentPlayer({
         <section className="student-lesson-body" aria-label={`${activeFormat} lesson content`}>
           {activeFormat === 'Watch' && (
             <div className="student-video-panel">
-              {lesson.videoUrl ? (
-                <div className="student-video-frame">
-                  <video
-                    ref={videoRef}
-                    className="student-video-element"
-                    src={lesson.videoUrl}
-                    controls
-                    preload="metadata"
-                    crossOrigin="anonymous"
-                    onLoadedMetadata={(e) => {
-                      if (segment.startTime != null) {
-                        e.currentTarget.currentTime = Number(segment.startTime);
-                      }
-                      const tracks = e.currentTarget.textTracks;
-                      for (let i = 0; i < tracks.length; i += 1) {
-                        tracks[i].mode = captionsEnabled ? 'showing' : 'hidden';
-                      }
-                    }}
-                    onTimeUpdate={(e) => {
-                      const t = e.currentTarget.currentTime;
-                      setAudioSeconds(t);
-                      if (segment.endTime != null && t >= Number(segment.endTime) && !segmentDone) {
-                        revealCheckIn();
-                      }
-                    }}
-                    onPlay={() => setIsPlaying(true)}
-                    onPause={() => setIsPlaying(false)}
-                    onEnded={() => {
-                      setIsPlaying(false);
-                      revealCheckIn();
-                    }}
+              {!isVideoLesson ? (
+                <div className="student-empty-box" role="status">
+                  <p style={{ margin: '0 0 0.75rem' }}>
+                    No video is available for this lesson.
+                  </p>
+                  <button
+                    type="button"
+                    className="student-primary-btn student-primary-btn--sm"
+                    onClick={() => handleFormatSwitch('Read')}
                   >
-                    <track
-                      kind="captions"
-                      src={lesson.captionsVttUrl}
-                      srcLang="en"
-                      label="English Captions"
-                      default
-                    />
-                  </video>
+                    Switch to Read Format
+                  </button>
                 </div>
               ) : (
-                <div className="student-video-stage" role="region" aria-label="Lecture video caption player">
-                  <div className="student-video-stage__meta">
-                    <span className="student-captions-box__tag">Lecture Video Player</span>
-                    <span className="student-audio-time">
-                      {formatSeconds(audioSeconds)} / {formatSeconds(totalAudioSeconds)}
-                    </span>
-                  </div>
+                <>
+                  {lesson.videoUrl ? (
+                    <div className="student-video-frame">
+                      <video
+                        ref={videoRef}
+                        className="student-video-element"
+                        src={lesson.videoUrl}
+                        controls
+                        preload="metadata"
+                        crossOrigin="anonymous"
+                        onLoadedMetadata={(e) => {
+                          if (segment.startTime != null) {
+                            e.currentTarget.currentTime = Number(segment.startTime);
+                          }
+                          const tracks = e.currentTarget.textTracks;
+                          for (let i = 0; i < tracks.length; i += 1) {
+                            tracks[i].mode = captionsEnabled ? 'showing' : 'hidden';
+                          }
+                        }}
+                        onTimeUpdate={(e) => {
+                          const t = e.currentTarget.currentTime;
+                          setAudioSeconds(t);
+                          if (segment.endTime != null && t >= Number(segment.endTime) && !segmentDone) {
+                            revealCheckIn();
+                          }
+                        }}
+                        onPlay={() => setIsPlaying(true)}
+                        onPause={() => setIsPlaying(false)}
+                        onEnded={() => {
+                          setIsPlaying(false);
+                          revealCheckIn();
+                        }}
+                      >
+                        <track
+                          kind="captions"
+                          src={lesson.captionsVttUrl}
+                          srcLang="en"
+                          label="English Captions"
+                          default
+                        />
+                      </video>
+                    </div>
+                  ) : (
+                    <div className="student-video-stage" role="region" aria-label="Lecture video caption player">
+                      <div className="student-video-stage__meta">
+                        <span className="student-captions-box__tag">Lecture Video Player</span>
+                        <span className="student-audio-time">
+                          {formatSeconds(audioSeconds)} / {formatSeconds(totalAudioSeconds)}
+                        </span>
+                      </div>
 
-                  {captionsEnabled && (
-                    <div className="student-video-caption-overlay" aria-live="polite">
-                      {activeCaptionCue?.text || segment.text}
+                      {captionsEnabled && (
+                        <div className="student-video-caption-overlay" aria-live="polite">
+                          {activeCaptionCue?.text || segment.text}
+                        </div>
+                      )}
+
+                      <div className="student-audio-controls">
+                        <button
+                          type="button"
+                          className="student-primary-btn student-primary-btn--sm"
+                          onClick={() => setIsPlaying((p) => !p)}
+                        >
+                          {effectiveIsPlaying ? '⏸ Pause' : '▶ Play'}
+                        </button>
+
+                        <input
+                          type="range"
+                          min={0}
+                          max={totalAudioSeconds}
+                          value={audioSeconds}
+                          aria-label="Video timeline position"
+                          className="student-audio-seek"
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setAudioSeconds(val);
+                            if (val >= totalAudioSeconds) revealCheckIn();
+                          }}
+                        />
+
+                        <label className="student-speed-control" htmlFor="video-speed-select">
+                          <span>Speed</span>
+                          <select
+                            id="video-speed-select"
+                            value={speed}
+                            onChange={(e) => setSpeed(Number(e.target.value))}
+                          >
+                            {SPEEDS.map((s) => (
+                              <option key={s} value={s}>
+                                {s}x
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
                     </div>
                   )}
 
-                  <div className="student-audio-controls">
+                  <div className="student-video-toolbar">
                     <button
                       type="button"
-                      className="student-primary-btn student-primary-btn--sm"
-                      onClick={() => setIsPlaying((p) => !p)}
+                      className={`student-chip-btn ${captionsEnabled ? 'student-chip-btn--active' : ''}`}
+                      aria-pressed={captionsEnabled}
+                      onClick={() => setCaptionsEnabled((prev) => !prev)}
                     >
-                      {effectiveIsPlaying ? '⏸ Pause' : '▶ Play'}
+                      {captionsEnabled ? 'CC: Captions On (Default)' : 'CC: Captions Off'}
                     </button>
-
-                    <input
-                      type="range"
-                      min={0}
-                      max={totalAudioSeconds}
-                      value={audioSeconds}
-                      aria-label="Video timeline position"
-                      className="student-audio-seek"
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setAudioSeconds(val);
-                        if (val >= totalAudioSeconds) revealCheckIn();
-                      }}
-                    />
-
-                    <label className="student-speed-control" htmlFor="video-speed-select">
-                      <span>Speed</span>
-                      <select
-                        id="video-speed-select"
-                        value={speed}
-                        onChange={(e) => setSpeed(Number(e.target.value))}
-                      >
-                        {SPEEDS.map((s) => (
-                          <option key={s} value={s}>
-                            {s}x
-                          </option>
-                        ))}
-                      </select>
-                    </label>
                   </div>
-                </div>
+
+                  {renderSearchableTranscriptPanel()}
+                </>
               )}
-
-              <div className="student-video-toolbar">
-                <button
-                  type="button"
-                  className={`student-chip-btn ${captionsEnabled ? 'student-chip-btn--active' : ''}`}
-                  aria-pressed={captionsEnabled}
-                  onClick={() => setCaptionsEnabled((prev) => !prev)}
-                >
-                  {captionsEnabled ? 'CC: Captions On (Default)' : 'CC: Captions Off'}
-                </button>
-              </div>
-
-              {renderSearchableTranscriptPanel()}
             </div>
           )}
 
@@ -1225,41 +1247,6 @@ function SegmentPlayer({
               {renderSearchableTranscriptPanel()}
             </div>
           )}
-
-          {activeFormat === 'Visual' && (
-            <div className="student-visual-panel">
-              {visualKeyTerms.length > 0 && (
-                <div className="student-visual-diagram" role="list" aria-label="Key topics in segment">
-                  {visualKeyTerms.map((term, idx) => (
-                    <React.Fragment key={term}>
-                      <div
-                        role="listitem"
-                        className={`student-diagram-node ${
-                          idx === 0 ? 'student-diagram-node--accent' : ''
-                        }`}
-                      >
-                        {term}
-                      </div>
-                      {idx < visualKeyTerms.length - 1 && (
-                        <span className="student-diagram-arrow" aria-hidden="true">→</span>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </div>
-              )}
-
-              <div className="student-alt-text-box">
-                <strong>Segment Key Takeaways:</strong>
-                <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.25rem' }}>
-                  {visualPoints.map((pt, idx) => (
-                    <li key={idx} style={{ marginBottom: '0.35rem' }}>
-                      {pt}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          )}
         </section>
 
         {segmentDone && hasCheckIn && (
@@ -1367,6 +1354,7 @@ function SegmentPlayer({
 export default function LessonPage() {
   const { segmentId } = useParams();
   const { user } = useAuth();
+  const { preferences, uiPreferredFormat, updatePreferences } = usePreferences();
 
   const [studentState, setStudentState] = useState(() => getStudentState());
   const [courses, setCourses] = useState(() => getActiveCourses());
@@ -1432,6 +1420,9 @@ export default function LessonPage() {
       studentState={studentState}
       setStudentState={setStudentState}
       user={user}
+      preferences={preferences}
+      uiPreferredFormat={uiPreferredFormat}
+      updatePreferences={updatePreferences}
     />
   );
 }

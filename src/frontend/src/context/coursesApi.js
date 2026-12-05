@@ -50,7 +50,7 @@ function mapCheckIn(q, fallbackTitle) {
       ],
       correctIndex: 0,
       answerIndex: 0,
-      explanation: `Correct â€” reviewing "${fallbackTitle}" reinforces the main concept.`,
+      explanation: `Correct:” reviewing "${fallbackTitle}" reinforces the main concept.`,
     };
   }
 
@@ -191,8 +191,8 @@ export async function fetchStudentCoursesFromBackend(signal) {
           startTime: seg.startTime ?? null,
           endTime: seg.endTime ?? null,
           formats: isVideoLesson
-            ? ['Watch', 'Read', 'Listen', 'Visual']
-            : ['Read', 'Listen', 'Visual'],
+            ? ['Watch', 'Read', 'Listen']
+            : ['Read', 'Listen', 'Watch'],
           keyPoints: buildKeyPointsFromText(bodyText),
           flashcards: [
             {

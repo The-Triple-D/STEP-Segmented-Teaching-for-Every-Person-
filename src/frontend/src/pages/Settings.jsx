@@ -58,7 +58,7 @@ export default function Settings() {
       return
     }
 
-    if (!['TEXT', 'AUDIO', 'TRANSCRIPT', 'VISUAL_SUMMARY'].includes(draft.preferredFormat)) {
+    if (!['TEXT', 'AUDIO', 'TRANSCRIPT'].includes(draft.preferredFormat)) {
       setValidationError('Please select a valid learning format.')
       return
     }
@@ -207,10 +207,9 @@ export default function Settings() {
                 value={draft.preferredFormat}
                 onChange={(e) => handleChange('preferredFormat', e.target.value)}
               >
-                <option value="TEXT">Text</option>
-                <option value="AUDIO">Audio</option>
-                <option value="TRANSCRIPT">Transcript</option>
-                <option value="VISUAL_SUMMARY">Visual Summary</option>
+                <option value="TEXT">Text (Read)</option>
+                <option value="AUDIO">Audio (Listen)</option>
+                <option value="TRANSCRIPT">Video &amp; Transcript (Watch)</option>
               </select>
             </div>
 
