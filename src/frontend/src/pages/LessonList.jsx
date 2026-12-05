@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.js';
+import { usePreferences } from '../context/usePreferences.js';
 import {
   getActiveCourses,
   getLessonProgress,
@@ -11,10 +12,13 @@ import {
 } from '../context/studentStore';
 import '../styles/student.css';
 
+
 export default function LessonList() {
   const { courseId, moduleId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { preferences } = usePreferences();
+  const lowStim = Boolean(preferences?.lowStimulation);
 
   const [studentState, setStudentState] = useState(() => getStudentState());
   const [courses, setCourses] = useState(() => getActiveCourses());
@@ -321,7 +325,7 @@ export default function LessonList() {
               inset: 0,
               zIndex: 1000,
               backgroundColor: 'rgba(15, 23, 42, 0.72)',
-              backdropFilter: 'blur(4px)',
+              backdropFilter: lowStim ? 'none' : 'blur(4px)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',

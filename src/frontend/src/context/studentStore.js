@@ -13,14 +13,12 @@ const DEFAULT_STATE = {
   effortPoints: 0,
   weeklyActivity: [false, false, false, false, false, false, false],
   resume: null,
-  lowStim: false,
   textScale: 1,
   highContrast: false,
   preferredFormat: 'Read',
 };
 
 export const DEFAULT_PREFS = {
-  lowStim: false,
   textScale: 1,
   highContrast: false,
   preferredFormat: 'Read',
