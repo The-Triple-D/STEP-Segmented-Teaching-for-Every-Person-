@@ -34,6 +34,45 @@ function validateEditorSegments(segments) {
   return '';
 }
 
+function normalizeEditableKeyPoints(rawKeyPoints) {
+  if (!Array.isArray(rawKeyPoints)) return [];
+  return rawKeyPoints.map((kp) =>
+    typeof kp === 'string'
+      ? { summary: kp, detail: '' }
+      : { summary: kp?.summary || '', detail: kp?.detail || '' }
+  );
+}
+
+function normalizeEditableFlashcards(rawFlashcards) {
+  if (!Array.isArray(rawFlashcards)) return [];
+  return rawFlashcards.map((card) => ({
+    front: card?.front || '',
+    back: card?.back || '',
+  }));
+}
+
+function sanitizeSegmentsForSave(segments) {
+  return segments.map((seg) => ({
+    ...seg,
+    keyPoints: normalizeEditableKeyPoints(seg.keyPoints)
+      .map((kp) => ({
+        summary: String(kp.summary || '').trim(),
+        detail: String(kp.detail || '').trim(),
+      }))
+      .filter((kp) => kp.summary.length > 0 || kp.detail.length > 0)
+      .map((kp) => ({
+        summary: kp.summary,
+        detail: kp.detail || null,
+      })),
+    flashcards: normalizeEditableFlashcards(seg.flashcards)
+      .map((card) => ({
+        front: String(card.front || '').trim(),
+        back: String(card.back || '').trim(),
+      }))
+      .filter((card) => card.front.length > 0 && card.back.length > 0),
+  }));
+}
+
 export default function InstructorModuleEditor() {
   const { courseId, moduleId } = useParams();
 
@@ -87,6 +126,8 @@ export default function InstructorModuleEditor() {
   const words = countWords(activeSegment.text);
   const mins = estimateMinutes(words);
   const options = [0, 1, 2, 3].map((i) => activeSegment.checkin?.options?.[i] || '');
+  const keyPoints = normalizeEditableKeyPoints(activeSegment.keyPoints);
+  const flashcards = normalizeEditableFlashcards(activeSegment.flashcards);
 
   const updateSegmentField = (patch) => {
     setSegments((prev) =>
@@ -94,6 +135,42 @@ export default function InstructorModuleEditor() {
     );
     setToastMessage('');
     setErrorMessage('');
+  };
+
+  const handleAddKeyPoint = () => {
+    updateSegmentField({
+      keyPoints: [...keyPoints, { summary: '', detail: '' }],
+    });
+  };
+
+  const handleUpdateKeyPoint = (kpIndex, patch) => {
+    const next = keyPoints.map((kp, idx) =>
+      idx === kpIndex ? { ...kp, ...patch } : kp
+    );
+    updateSegmentField({ keyPoints: next });
+  };
+
+  const handleRemoveKeyPoint = (kpIndex) => {
+    const next = keyPoints.filter((_, idx) => idx !== kpIndex);
+    updateSegmentField({ keyPoints: next });
+  };
+
+  const handleAddFlashcard = () => {
+    updateSegmentField({
+      flashcards: [...flashcards, { front: '', back: '' }],
+    });
+  };
+
+  const handleUpdateFlashcard = (cardIndex, patch) => {
+    const next = flashcards.map((card, idx) =>
+      idx === cardIndex ? { ...card, ...patch } : card
+    );
+    updateSegmentField({ flashcards: next });
+  };
+
+  const handleRemoveFlashcard = (cardIndex) => {
+    const next = flashcards.filter((_, idx) => idx !== cardIndex);
+    updateSegmentField({ flashcards: next });
   };
 
   const updateCheckinField = (patch) => {
@@ -131,10 +208,12 @@ export default function InstructorModuleEditor() {
       return setErrorMessage(validationMsg);
     }
 
+    const cleanedSegments = sanitizeSegmentsForSave(segments);
     setSaving(true);
     setErrorMessage('');
     try {
-      await updateLessonSegments(course.id, lesson.id, segments, lessonStatus);
+      await updateLessonSegments(course.id, lesson.id, cleanedSegments, lessonStatus);
+      setSegments(cleanedSegments);
       setToastMessage('Draft changes saved.');
     } catch (err) {
       setErrorMessage(err.message || 'Could not save changes.');
@@ -150,10 +229,12 @@ export default function InstructorModuleEditor() {
       return setErrorMessage(validationMsg);
     }
 
+    const cleanedSegments = sanitizeSegmentsForSave(segments);
     setSaving(true);
     setErrorMessage('');
     try {
-      await updateLessonSegments(course.id, lesson.id, segments, 'published');
+      await updateLessonSegments(course.id, lesson.id, cleanedSegments, 'published');
+      setSegments(cleanedSegments);
       setLessonStatus('published');
       setToastMessage(`${lesson.title} is now Published.`);
     } catch (err) {
@@ -241,6 +322,161 @@ export default function InstructorModuleEditor() {
                   updateSegmentField({ visualAltText: e.target.value })
                 }
               />
+            </div>
+
+            <div className="inst-question-builder">
+              <div className="inst-pane__header-row">
+                <span className="student-eyebrow">Expandable Key Points</span>
+                <button
+                  type="button"
+                  className="student-soft-btn"
+                  onClick={handleAddKeyPoint}
+                >
+                  + Add Key Point
+                </button>
+              </div>
+
+              {keyPoints.length === 0 ? (
+                <p className="student-subtitle" style={{ fontSize: '0.88rem', marginBottom: '1rem' }}>
+                  No custom key points added for this segment yet.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', marginBottom: '1rem' }}>
+                  {keyPoints.map((kp, kpIdx) => (
+                    <div
+                      key={`kp-${kpIdx}`}
+                      style={{
+                        padding: '0.9rem',
+                        borderRadius: '10px',
+                        border: '1px solid var(--surface-border)',
+                        background: 'var(--page-bg)',
+                      }}
+                    >
+                      <div className="inst-pane__header-row" style={{ marginBottom: '0.6rem' }}>
+                        <strong style={{ fontSize: '0.9rem' }}>Key Point {kpIdx + 1}</strong>
+                        <button
+                          type="button"
+                          className="student-ghost-btn student-ghost-btn--sm"
+                          onClick={() => handleRemoveKeyPoint(kpIdx)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+
+                      <div className="inst-field">
+                        <label htmlFor={`seg-kp-summary-${kpIdx}`} className="inst-label">
+                          Summary
+                        </label>
+                        <input
+                          id={`seg-kp-summary-${kpIdx}`}
+                          type="text"
+                          className="inst-input"
+                          placeholder="Short key-point heading..."
+                          value={kp.summary}
+                          onChange={(e) =>
+                            handleUpdateKeyPoint(kpIdx, { summary: e.target.value })
+                          }
+                        />
+                      </div>
+
+                      <div className="inst-field" style={{ marginBottom: 0 }}>
+                        <label htmlFor={`seg-kp-detail-${kpIdx}`} className="inst-label">
+                          Expandable Detail
+                        </label>
+                        <textarea
+                          id={`seg-kp-detail-${kpIdx}`}
+                          rows={2}
+                          className="inst-textarea"
+                          style={{ minHeight: '72px' }}
+                          placeholder="Detailed explanation shown when expanded..."
+                          value={kp.detail}
+                          onChange={(e) =>
+                            handleUpdateKeyPoint(kpIdx, { detail: e.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="inst-question-builder">
+              <div className="inst-pane__header-row">
+                <span className="student-eyebrow">Segment Flashcards</span>
+                <button
+                  type="button"
+                  className="student-soft-btn"
+                  onClick={handleAddFlashcard}
+                >
+                  + Add Flashcard
+                </button>
+              </div>
+
+              {flashcards.length === 0 ? (
+                <p className="student-subtitle" style={{ fontSize: '0.88rem', marginBottom: '1rem' }}>
+                  No custom flashcards added for this segment yet.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', marginBottom: '1rem' }}>
+                  {flashcards.map((card, cardIdx) => (
+                    <div
+                      key={`fc-${cardIdx}`}
+                      style={{
+                        padding: '0.9rem',
+                        borderRadius: '10px',
+                        border: '1px solid var(--surface-border)',
+                        background: 'var(--page-bg)',
+                      }}
+                    >
+                      <div className="inst-pane__header-row" style={{ marginBottom: '0.6rem' }}>
+                        <strong style={{ fontSize: '0.9rem' }}>Flashcard {cardIdx + 1}</strong>
+                        <button
+                          type="button"
+                          className="student-ghost-btn student-ghost-btn--sm"
+                          onClick={() => handleRemoveFlashcard(cardIdx)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+
+                      <div className="inst-editor-row">
+                        <div className="inst-field" style={{ marginBottom: 0 }}>
+                          <label htmlFor={`seg-fc-front-${cardIdx}`} className="inst-label">
+                            Front (Prompt / Term)
+                          </label>
+                          <input
+                            id={`seg-fc-front-${cardIdx}`}
+                            type="text"
+                            className="inst-input"
+                            placeholder="Term or question..."
+                            value={card.front}
+                            onChange={(e) =>
+                              handleUpdateFlashcard(cardIdx, { front: e.target.value })
+                            }
+                          />
+                        </div>
+
+                        <div className="inst-field" style={{ marginBottom: 0 }}>
+                          <label htmlFor={`seg-fc-back-${cardIdx}`} className="inst-label">
+                            Back (Answer / Definition)
+                          </label>
+                          <input
+                            id={`seg-fc-back-${cardIdx}`}
+                            type="text"
+                            className="inst-input"
+                            placeholder="Definition or explanation..."
+                            value={card.back}
+                            onChange={(e) =>
+                              handleUpdateFlashcard(cardIdx, { back: e.target.value })
+                            }
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="inst-question-builder">

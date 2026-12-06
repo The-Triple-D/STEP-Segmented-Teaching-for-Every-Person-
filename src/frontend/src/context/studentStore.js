@@ -302,13 +302,20 @@ export function computeBadges(state = getStudentState(), coursesList = null) {
 export async function syncProgressFromBackend(userId, signal) {
   const dashboard = await loadProgressDashboard(userId, signal);
   const weeklyActivity = dashboard.streak.week.map((item) => item.studied);
+  const currentLocal = getStudentState();
+  const mergedCompletedIds = Array.from(
+    new Set([
+      ...(currentLocal.completedSegmentIds || []),
+      ...(dashboard.completedSegmentIds || []),
+    ])
+  );
 
   const syncedState = updateStudentState((prev) => ({
     ...prev,
     studentId: dashboard.studentId,
-    completedSegmentIds: dashboard.completedSegmentIds,
+    completedSegmentIds: mergedCompletedIds,
     streakDays: dashboard.streak.currentStreak,
-    effortPoints: dashboard.effortPoints,
+    effortPoints: Math.max(dashboard.effortPoints, mergedCompletedIds.length * 10),
     weeklyActivity,
   }));
 
@@ -316,17 +323,33 @@ export async function syncProgressFromBackend(userId, signal) {
 }
 
 export async function recordSegmentCompletion(userId, segmentId) {
+  const current = getStudentState();
+  const optimisticIds = Array.from(
+    new Set([...(current.completedSegmentIds || []), segmentId])
+  );
+
+  updateStudentState((prev) => ({
+    ...prev,
+    completedSegmentIds: optimisticIds,
+    effortPoints: Math.max(prev.effortPoints, optimisticIds.length * 10),
+  }));
+
   try {
     let studentId = getStudentState().studentId;
     if (!studentId && userId) {
       const { dashboard } = await syncProgressFromBackend(userId);
       studentId = dashboard.studentId;
     }
-    if (!studentId) return null;
+    if (!studentId || !segmentId) {
+      return { state: getStudentState() };
+    }
 
     await completeSegmentProgress(studentId, segmentId);
-    return await syncProgressFromBackend(userId);
+    if (userId) {
+      return await syncProgressFromBackend(userId);
+    }
+    return { state: getStudentState() };
   } catch {
-    return null;
+    return { state: getStudentState() };
   }
 }

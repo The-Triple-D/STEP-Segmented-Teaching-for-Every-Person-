@@ -270,6 +270,30 @@ export function buildStudyCards(rawText, targetWords = 250, breakPoints = 'sente
   });
 }
 
+function normalizeSegmentKeyPoints(rawKeyPoints) {
+  if (!Array.isArray(rawKeyPoints)) return [];
+  return rawKeyPoints
+    .map((kp) =>
+      typeof kp === 'string'
+        ? { summary: kp.trim(), detail: null }
+        : {
+            summary: String(kp?.summary || '').trim(),
+            detail: String(kp?.detail || '').trim() || null,
+          }
+    )
+    .filter((kp) => kp.summary.length > 0 || (kp.detail && kp.detail.length > 0));
+}
+
+function normalizeSegmentFlashcards(rawFlashcards) {
+  if (!Array.isArray(rawFlashcards)) return [];
+  return rawFlashcards
+    .map((card) => ({
+      front: String(card?.front || '').trim(),
+      back: String(card?.back || '').trim(),
+    }))
+    .filter((card) => card.front.length > 0 && card.back.length > 0);
+}
+
 async function readJson(res, fallbackMsg) {
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
@@ -373,6 +397,8 @@ export async function fetchInstructorCoursesFromBackend(userId, signal) {
           number: seg.orderIndex || sIdx + 1,
           title: derivedTitle,
           text: seg.text || '',
+          keyPoints: normalizeSegmentKeyPoints(seg.keyPoints),
+          flashcards: normalizeSegmentFlashcards(seg.flashcards),
           visualAltText: `Concept summary for ${derivedTitle}.`,
           hasCaptions: true,
           completionRate: 0,
@@ -472,6 +498,8 @@ export async function publishLessonToBackend({
         body: JSON.stringify({
           orderIndex: i + 1,
           text: segmentText,
+          keyPoints: normalizeSegmentKeyPoints(card.keyPoints),
+          flashcards: normalizeSegmentFlashcards(card.flashcards),
           wordCount: card.wordCount || countWords(segmentText),
           estimatedMinutes: card.estimatedMinutes || estimateMinutes(card.wordCount || 150),
         }),
@@ -550,6 +578,8 @@ export async function saveLessonEditsToBackend(lesson, segments, uiStatus) {
         body: JSON.stringify({
           orderIndex: i + 1,
           text: seg.text,
+          keyPoints: normalizeSegmentKeyPoints(seg.keyPoints),
+          flashcards: normalizeSegmentFlashcards(seg.flashcards),
           wordCount: words,
           estimatedMinutes: estimateMinutes(words),
         }),
