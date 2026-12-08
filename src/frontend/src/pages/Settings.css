@@ -128,3 +128,26 @@
   background-color: #000000;
   color: #ffffff;
 }
+
+html:root[data-contrast='high'] .settings-field small {
+  color: #ffffff;
+}
+
+html:root[data-contrast='high']
+  .settings-field
+  input[type='range'] {
+  accent-color: #ffff00;
+  color-scheme: dark;
+}
+
+html:root[data-contrast='high'] .settings-checkbox input {
+  accent-color: #ffff00;
+  color-scheme: dark;
+}
+
+html:root[data-contrast='high'] .settings-field select {
+  color-scheme: dark;
+  color: #ffffff;
+  background: #000000;
+  border-color: #ffffff;
+}
