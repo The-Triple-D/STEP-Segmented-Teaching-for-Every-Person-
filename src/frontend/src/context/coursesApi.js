@@ -39,6 +39,49 @@ function buildKeyPointsFromText(text) {
   }));
 }
 
+function resolveSegmentKeyPoints(rawKeyPoints, fallbackText) {
+  if (Array.isArray(rawKeyPoints) && rawKeyPoints.length > 0) {
+    const normalized = rawKeyPoints
+      .map((kp) =>
+        typeof kp === 'string'
+          ? { summary: kp.trim(), detail: null }
+          : {
+              summary: String(kp?.summary || '').trim(),
+              detail: String(kp?.detail || '').trim() || null,
+            }
+      )
+      .filter((kp) => kp.summary.length > 0 || (kp.detail && kp.detail.length > 0));
+
+    if (normalized.length > 0) {
+      return normalized;
+    }
+  }
+
+  return buildKeyPointsFromText(fallbackText);
+}
+
+function resolveSegmentFlashcards(rawFlashcards, title, conciseText, bodyText) {
+  if (Array.isArray(rawFlashcards) && rawFlashcards.length > 0) {
+    const normalized = rawFlashcards
+      .map((card) => ({
+        front: String(card?.front || '').trim(),
+        back: String(card?.back || '').trim(),
+      }))
+      .filter((card) => card.front.length > 0 && card.back.length > 0);
+
+    if (normalized.length > 0) {
+      return normalized;
+    }
+  }
+
+  return [
+    {
+      front: title,
+      back: conciseText || bodyText,
+    },
+  ];
+}
+
 function mapCheckIn(q, fallbackTitle) {
   if (!q) {
     return {
@@ -50,7 +93,7 @@ function mapCheckIn(q, fallbackTitle) {
       ],
       correctIndex: 0,
       answerIndex: 0,
-      explanation: `Correct:” reviewing "${fallbackTitle}" reinforces the main concept.`,
+      explanation: `Correct: reviewing "${fallbackTitle}" reinforces the main concept.`,
     };
   }
 
@@ -193,13 +236,13 @@ export async function fetchStudentCoursesFromBackend(signal) {
           formats: isVideoLesson
             ? ['Watch', 'Read', 'Listen']
             : ['Read', 'Listen', 'Watch'],
-          keyPoints: buildKeyPointsFromText(bodyText),
-          flashcards: [
-            {
-              front: title,
-              back: conciseText || bodyText,
-            },
-          ],
+          keyPoints: resolveSegmentKeyPoints(seg.keyPoints, bodyText),
+          flashcards: resolveSegmentFlashcards(
+            seg.flashcards,
+            title,
+            conciseText,
+            bodyText
+          ),
           conciseText,
           text: bodyText,
           visualCaption: `Concept flow for ${title}.`,

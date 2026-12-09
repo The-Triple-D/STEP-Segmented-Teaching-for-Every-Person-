@@ -404,6 +404,7 @@ function SegmentPlayer({
   const [selectedOption, setSelectedOption] = useState(null);
   const [submitted, setSubmitted] = useState(false);
   const [lessonCompleted, setLessonCompleted] = useState(false);
+  const [completingSegment, setCompletingSegment] = useState(false);
   const headingRef = useRef(null);
   const videoRef = useRef(null);
   const checkInRef = useRef(null);
@@ -471,6 +472,69 @@ function SegmentPlayer({
     setIsSpeaking(false);
     setActiveWordIndex(-1);
   }, []);
+
+  const commitCompletionAndNavigate = useCallback(
+    async (navigateAfter = true) => {
+      if (completingSegment) return;
+      setCompletingSegment(true);
+
+      const alreadyDone = studentState.completedSegmentIds.includes(segment.id);
+      const nextCompleted = alreadyDone
+        ? studentState.completedSegmentIds
+        : [...studentState.completedSegmentIds, segment.id];
+
+      const nextSegment = lessonSegments[segmentIndex + 1];
+
+      const optimisticState = updateStudentState((prev) => ({
+        ...prev,
+        completedSegmentIds: Array.from(new Set([...(prev.completedSegmentIds || []), segment.id])),
+        effortPoints: alreadyDone ? prev.effortPoints : prev.effortPoints + 10,
+        resume: {
+          courseId: course.id,
+          segmentId: nextSegment ? nextSegment.id : segment.id,
+          audioSeconds: 0,
+        },
+      }));
+
+      setStudentState(optimisticState);
+      setSegmentDone(true);
+
+      if (user?.id) {
+        const synced = await recordSegmentCompletion(user.id, segment.id);
+        if (synced?.state) {
+          setStudentState(synced.state);
+        }
+      }
+
+      setCompletingSegment(false);
+
+      if (!navigateAfter) return;
+
+      if (nextSegment) {
+        setLiveAnnouncement(
+          `Segment ${segment.number} complete. Segment ${nextSegment.number} of ${lessonSegments.length} is next.`
+        );
+        navigate(`/lessons/${nextSegment.id}`);
+      } else {
+        setLessonCompleted(true);
+        setLiveAnnouncement('Lesson completed!');
+        navigate(`/courses/${course.id}/modules/${lesson.id}`);
+      }
+    },
+    [
+      completingSegment,
+      studentState.completedSegmentIds,
+      segment.id,
+      segment.number,
+      lessonSegments,
+      segmentIndex,
+      course.id,
+      lesson.id,
+      user?.id,
+      setStudentState,
+      navigate,
+    ]
+  );
 
   const revealCheckIn = useCallback(() => {
     setSegmentDone(true);
@@ -764,7 +828,7 @@ function SegmentPlayer({
     navigate(`/courses/${course.id}/modules/${lesson.id}`);
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
     stopSpeech();
 
     if (!segmentDone && hasCheckIn) {
@@ -776,44 +840,7 @@ function SegmentPlayer({
       return;
     }
 
-    const alreadyDone = studentState.completedSegmentIds.includes(segment.id);
-    const nextCompleted = alreadyDone
-      ? studentState.completedSegmentIds
-      : [...studentState.completedSegmentIds, segment.id];
-
-    const nextSegment = lessonSegments[segmentIndex + 1];
-
-    const updated = updateStudentState((prev) => ({
-      ...prev,
-      completedSegmentIds: nextCompleted,
-      effortPoints: alreadyDone ? prev.effortPoints : prev.effortPoints + 10,
-      resume: {
-        courseId: course.id,
-        segmentId: nextSegment ? nextSegment.id : segment.id,
-        audioSeconds: 0,
-      },
-    }));
-
-    setStudentState(updated);
-
-    if (user?.isStudent && user?.id) {
-      recordSegmentCompletion(user.id, segment.id).then((res) => {
-        if (res?.state) {
-          setStudentState(res.state);
-        }
-      });
-    }
-
-    if (nextSegment) {
-      setLiveAnnouncement(
-        `Segment ${segment.number} complete. Segment ${nextSegment.number} of ${lessonSegments.length} is next.`
-      );
-      navigate(`/lessons/${nextSegment.id}`);
-    } else {
-      setLessonCompleted(true);
-      setLiveAnnouncement('Lesson completed!');
-      navigate(`/courses/${course.id}/modules/${lesson.id}`);
-    }
+    await commitCompletionAndNavigate(true);
   };
 
   const prevSegment = segmentIndex > 0 ? lessonSegments[segmentIndex - 1] : null;
@@ -1308,6 +1335,21 @@ function SegmentPlayer({
                 )}
               </div>
             )}
+
+            <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="student-primary-btn student-primary-btn--sm"
+                disabled={completingSegment}
+                onClick={() => commitCompletionAndNavigate(true)}
+              >
+                {completingSegment
+                  ? 'Saving...'
+                  : segmentIndex + 1 < lessonSegments.length
+                    ? 'Confirm & Next Segment ▸'
+                    : 'Confirm & Complete Lesson ✓'}
+              </button>
+            </div>
           </section>
         )}
 
@@ -1338,9 +1380,10 @@ function SegmentPlayer({
           <button
             type="button"
             className="student-primary-btn"
+            disabled={completingSegment}
             onClick={handleNext}
           >
-            {primaryButtonLabel}
+            {completingSegment ? 'Saving...' : primaryButtonLabel}
           </button>
         </footer>
 

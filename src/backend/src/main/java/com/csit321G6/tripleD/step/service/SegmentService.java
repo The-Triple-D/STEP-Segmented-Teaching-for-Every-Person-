@@ -79,7 +79,9 @@ public class SegmentService {
             Integer wordCount,
             Integer estimatedMinutes,
             Double startTime,
-            Double endTime
+            Double endTime,
+            List<SegmentEntity.KeyPointItem> keyPoints,
+            List<SegmentEntity.FlashcardItem> flashcards
     ) {}
 
     private record TimedCue(double startSeconds, double endSeconds, String text) {}
@@ -115,6 +117,8 @@ public class SegmentService {
         validate(details);
         segment.setOrderIndex(details.getOrderIndex());
         segment.setText(details.getText());
+        segment.setKeyPoints(details.getKeyPoints());
+        segment.setFlashcards(details.getFlashcards());
         segment.setStartTime(details.getStartTime());
         segment.setEndTime(details.getEndTime());
         segment.setWordCount(details.getWordCount());
@@ -250,6 +254,8 @@ public class SegmentService {
             entity.setLesson(lesson);
             entity.setOrderIndex(i + 1);
             entity.setText(clean);
+            entity.setKeyPoints(draft.keyPoints());
+            entity.setFlashcards(draft.flashcards());
             entity.setWordCount(words);
             entity.setEstimatedMinutes(estMinutes);
             entity.setStartTime(draft.startTime());
@@ -286,12 +292,12 @@ public class SegmentService {
                         p.wordCount(),
                         p.estimatedMinutes(),
                         p.startTime(),
-                        p.endTime()))
+                        p.endTime(),
+                        List.of(),
+                        List.of()))
                 .toList();
         return saveReviewedSegments(lessonId, drafts, rawText, false);
     }
-
-
 
     public String buildLessonWebVtt(String lessonId) {
         if (!lessonRepository.existsById(lessonId)) {

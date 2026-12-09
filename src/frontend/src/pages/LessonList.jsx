@@ -12,7 +12,6 @@ import {
 } from '../context/studentStore';
 import '../styles/student.css';
 
-
 export default function LessonList() {
   const { courseId, moduleId } = useParams();
   const navigate = useNavigate();
@@ -133,15 +132,25 @@ export default function LessonList() {
 
   const openFlashcards = (e, seg) => {
     e.stopPropagation();
+    const validCards = Array.isArray(seg.flashcards)
+      ? seg.flashcards
+          .map((c) => ({
+            front: String(c?.front || '').trim(),
+            back: String(c?.back || '').trim(),
+          }))
+          .filter((c) => c.front && c.back)
+      : [];
+
     const cards =
-      Array.isArray(seg.flashcards) && seg.flashcards.length > 0
-        ? seg.flashcards
+      validCards.length > 0
+        ? validCards
         : [
             {
               front: seg.title,
               back: seg.conciseText || seg.text,
             },
           ];
+
     setCardIndex(0);
     setIsFlipped(false);
     setFlashcardModal({
@@ -207,7 +216,12 @@ export default function LessonList() {
               const isDone = studentState.completedSegmentIds.includes(seg.id);
               const isCurrent = seg.id === currentSegmentId;
               const isExpanded = expandedId === seg.id;
-              const cardCount = Array.isArray(seg.flashcards) ? seg.flashcards.length : 0;
+              const validCardCount = Array.isArray(seg.flashcards)
+                ? seg.flashcards.filter(
+                    (c) => String(c?.front || '').trim() && String(c?.back || '').trim()
+                  ).length
+                : 0;
+              const cardCount = validCardCount > 0 ? validCardCount : 1;
 
               return (
                 <article
@@ -281,11 +295,17 @@ export default function LessonList() {
                       </div>
 
                       <div className="student-kp-list">
-                        {(seg.keyPoints || []).map((kp) => {
+                        {(seg.keyPoints || []).map((kp, kpIdx) => {
                           const summary = typeof kp === 'string' ? kp : kp.summary;
-                          const detail = typeof kp === 'string' ? null : kp.detail;
+                          const detail =
+                            typeof kp === 'string'
+                              ? null
+                              : String(kp?.detail || '').trim() || null;
                           return (
-                            <details key={`${seg.id}-kp-${summary}`} className="student-kp-item">
+                            <details
+                              key={`${seg.id}-kp-${kpIdx}-${summary}`}
+                              className="student-kp-item"
+                            >
                               <summary className="student-kp-item__summary">
                                 <span>{summary}</span>
                               </summary>
@@ -303,7 +323,7 @@ export default function LessonList() {
                           className="student-chip-btn student-chip-btn--xs"
                           onClick={(e) => openFlashcards(e, seg)}
                         >
-                          Flashcards{cardCount > 0 ? ` (${cardCount})` : ''}
+                          Flashcards ({cardCount})
                         </button>
                       </div>
                     </div>
