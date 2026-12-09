@@ -1909,3 +1909,194 @@ html[data-theme='dark'] .student-transcript-cue--active {
 html[data-theme='dark'] .student-flip-card-btn--back {
   background: rgba(22, 163, 74, 0.14);
 }
+
+html:root[data-contrast='high'] :is(.app-shell, .student-page) {
+  --page-text-muted: #ffffff;
+  --text-accent: #ffff00;
+}
+
+html:root[data-contrast='high'] .app-sidebar__brand {
+  --logo-wordmark: #ffffff;
+  --logo-step-1: #60a5fa;
+  --logo-step-2: #93c5fd;
+  --logo-step-3: #5eead4;
+  --logo-step-4: #ffff00;
+}
+
+html:root[data-contrast='high'] .app-sidebar__link--active {
+  background: #333333;
+  color: #ffff00;
+  box-shadow: inset 0 0 0 1px #ffff00;
+}
+
+html:root[data-contrast='high'] .app-sidebar__link:hover {
+  background: #333333;
+  color: #ffff00;
+}
+
+html:root[data-contrast='high']
+  .app-sidebar__footer
+  [aria-label='Color theme switcher']
+  button {
+  border: 1px solid #ffffff !important;
+}
+
+html:root[data-contrast='high']
+  .app-sidebar__footer
+  [aria-label='Color theme switcher']
+  button[aria-pressed='true'] {
+  border-color: #ffff00 !important;
+}
+
+html:root[data-contrast='high'] .student-primary-btn {
+  border-color: #ffffff;
+}
+
+html:root[data-contrast='high']
+  .student-primary-btn:hover:not(:disabled) {
+  border-color: #ffff00;
+}
+
+html:root[data-contrast='high'] .student-chip-btn {
+  border-color: #ffffff;
+}
+
+html:root[data-contrast='high'] .student-chip-btn--active {
+  background: #ffff00;
+  color: #000000;
+  border-color: #ffff00;
+}
+
+html:root[data-contrast='high'] .student-chip-btn--active:hover {
+  background: #e6e600;
+  color: #000000;
+  border-color: #ffff00;
+}
+
+html:root[data-contrast='high']
+  :is(.student-soft-btn, .student-ghost-btn, .student-chip-btn):focus-visible {
+  outline-color: #ffff00;
+}
+
+html:root[data-contrast='high'] .student-search-input::placeholder {
+  color: #ffffff;
+  opacity: 1;
+}
+
+html:root[data-contrast='high'] .student-course-row-card:hover {
+  border-color: #ffff00;
+}
+
+html:root[data-contrast='high'] :is(
+  .student-linear-bar,
+  .student-thin-progress,
+  .student-trophy-card__bar
+) {
+  background: #333333;
+  border: 1px solid #ffffff;
+}
+
+html:root[data-contrast='high'] :is(
+  .student-linear-bar__fill,
+  .student-thin-progress__fill,
+  .student-trophy-card__bar-fill
+) {
+  background: #ffff00;
+}
+
+html:root[data-contrast='high'] :is(
+  .student-ribbon__chip--current,
+  .student-segment-badge--current,
+  .student-segment-row--current
+) {
+  border-color: #ffff00;
+}
+
+html:root[data-contrast='high'] :is(
+  .student-ribbon__chip--current,
+  .student-segment-badge--current
+) {
+  color: #ffff00;
+}
+
+html:root[data-contrast='high'] :is(
+  .student-lesson-body,
+  .student-continue-card
+) {
+  border-left-color: #ffff00;
+}
+
+html:root[data-contrast='high'] .student-audio-seek {
+  accent-color: #ffff00;
+  color-scheme: dark;
+}
+
+html:root[data-contrast='high'] .student-speed-control select {
+  color-scheme: dark;
+}
+
+html:root[data-contrast='high'] .student-radio-option {
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+html:root[data-contrast='high'] .student-radio-option:hover {
+  border-color: #ffff00;
+}
+
+html:root[data-contrast='high'] .student-radio-option--selected {
+  background: #333333;
+  border-color: #ffff00;
+  color: #ffffff;
+}
+
+html:root[data-contrast='high']
+  .student-radio-option
+  input[type='radio'] {
+  accent-color: #ffff00;
+  color-scheme: dark;
+}
+
+html:root[data-contrast='high'] .student-transcript-cue:hover {
+  border-color: #ffff00;
+}
+
+html:root[data-contrast='high'] .student-transcript-cue--active {
+  background: #333333;
+  border-color: #ffff00;
+}
+
+html:root[data-contrast='high'] .student-transcript-cue__time {
+  background: #333333;
+  color: #ffff00;
+}
+
+html:root[data-contrast='high'] .student-trophy-card__seal {
+  background: #000000;
+  color: #ffffff;
+  border-color: #ffffff;
+}
+
+html:root[data-contrast='high']
+  .student-trophy-card--unlocked
+  .student-trophy-card__seal {
+  background: #000000;
+  color: #ffff00;
+  border-color: #ffff00;
+}
+
+html:root[data-contrast='high'] .student-trophy-card__earned-pill {
+  background: #333333;
+  color: #ffff00;
+}
+
+html:root[data-contrast='high'] .student-trophy-card__check {
+  background: #ffff00;
+  color: #000000;
+  border-color: #000000;
+}
+
+.student-transcript-cue,
+.student-transcript-cue > span {
+  line-height: var(--line-spacing, 1.5);
+}

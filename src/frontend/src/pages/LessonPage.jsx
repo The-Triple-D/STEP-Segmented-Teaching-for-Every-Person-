@@ -714,11 +714,15 @@ function SegmentPlayer({
     }
   };
 
-  const handleFormatSwitch = (fmt) => {
+  const handleFormatSwitch = (fmt, savePreference = true) => {
     setIsPlaying(false);
     stopSpeech();
     setActiveFormat(fmt);
-    updatePreferences({ preferredFormat: fmt });
+
+    if (savePreference) {
+      updatePreferences({ preferredFormat: fmt });
+    }
+
     setLiveAnnouncement(`${fmt} format selected.`);
   };
 
@@ -957,7 +961,7 @@ function SegmentPlayer({
                   <button
                     type="button"
                     className="student-primary-btn student-primary-btn--sm"
-                    onClick={() => handleFormatSwitch('Read')}
+                    onClick={() => handleFormatSwitch('Read', false)}
                   >
                     Switch to Read Format
                   </button>
