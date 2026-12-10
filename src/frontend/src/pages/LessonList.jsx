@@ -12,6 +12,111 @@ import {
 } from '../context/studentStore';
 import '../styles/student.css';
 
+function cleanFlashcardLabel(raw) {
+  return String(raw || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isBrokenFlashcardString(raw) {
+  const cleaned = cleanFlashcardLabel(raw);
+  if (!cleaned) return true;
+  if (/\.\.\.$/.test(cleaned)) return true;
+  if (cleaned.length >= 120 && !/[.!?]["')\]]*$/.test(cleaned)) return true;
+  return false;
+}
+
+function splitSentences(raw) {
+  const cleaned = cleanFlashcardLabel(raw);
+  if (!cleaned) return [];
+  const matches = cleaned.match(/[^.!?]+(?:[.!?]+|$)/g);
+  return (matches || []).map((s) => s.trim()).filter(Boolean);
+}
+
+function buildShortPrompt(sourceText, segmentLabel, index) {
+  const cleaned = cleanFlashcardLabel(sourceText).replace(/[.!?]+$/, '');
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  const stop = new Set([
+    'when', 'we', 'say', 'the', 'of', 'a', 'an', 'and', 'or', 'to', 'in', 'is', 'are',
+    'this', 'that', 'it', 'for', 'on', 'with', 'as', 'be', 'by', 'from', 'there', 'these',
+  ]);
+  const keywords = words.filter((w) => !stop.has(w.toLowerCase()));
+  const topic = (keywords.length >= 2 ? keywords.slice(0, 4) : words.slice(0, 4)).join(' ') || `Concept ${index + 1}`;
+  return `What does ${segmentLabel} explain about ${topic}?`;
+}
+
+function buildCardsFromSegment(seg) {
+  const segLabel = `Segment ${seg?.number || 1}`;
+  const rawCards = Array.isArray(seg?.flashcards) ? seg.flashcards : [];
+  const validCards = rawCards
+    .map((c) => ({
+      front: cleanFlashcardLabel(c?.front),
+      back: cleanFlashcardLabel(c?.back),
+    }))
+    .filter(
+      (c) =>
+        c.front &&
+        c.back &&
+        c.front.toLowerCase() !== c.back.toLowerCase() &&
+        !c.back.toLowerCase().includes(c.front.toLowerCase().slice(0, 45)) &&
+        !isBrokenFlashcardString(c.front) &&
+        !isBrokenFlashcardString(c.back)
+    );
+
+  if (validCards.length > 0) {
+    return validCards;
+  }
+
+  const fullText = cleanFlashcardLabel(seg?.text);
+  const sentences = splitSentences(fullText);
+  const keyPoints = Array.isArray(seg?.keyPoints) ? seg.keyPoints : [];
+  const built = [];
+
+  if (keyPoints.length > 0) {
+    keyPoints.forEach((kp, idx) => {
+      const summary = cleanFlashcardLabel(typeof kp === 'string' ? kp : kp?.summary);
+      const detail = cleanFlashcardLabel(typeof kp === 'string' ? '' : kp?.detail);
+      const fallbackSentence =
+        sentences[idx] || sentences[idx % Math.max(1, sentences.length)] || '';
+      const back = !isBrokenFlashcardString(detail)
+        ? detail
+        : !isBrokenFlashcardString(fallbackSentence)
+          ? fallbackSentence
+          : !isBrokenFlashcardString(summary)
+            ? summary
+            : '';
+
+      if (!back) return;
+
+      const front = buildShortPrompt(!isBrokenFlashcardString(summary) ? summary : back, segLabel, idx);
+      if (front.toLowerCase() !== back.toLowerCase()) {
+        built.push({ front, back });
+      }
+    });
+  }
+
+  if (built.length === 0 && sentences.length > 0) {
+    sentences.slice(0, 3).forEach((sentence, idx) => {
+      const next = sentences[idx + 1] || '';
+      const back =
+        next && sentence.length < 110 ? `${sentence} ${next}`.trim() : sentence;
+      const front = buildShortPrompt(sentence, segLabel, idx);
+      if (front.toLowerCase() !== back.toLowerCase()) {
+        built.push({ front, back });
+      }
+    });
+  }
+
+  if (built.length === 0) {
+    built.push({
+      front: `What are the main takeaways from ${segLabel}?`,
+      back: fullText || cleanFlashcardLabel(seg?.conciseText) || 'No details available.',
+    });
+  }
+
+  return built;
+}
+
 export default function LessonList() {
   const { courseId, moduleId } = useParams();
   const navigate = useNavigate();
@@ -132,29 +237,15 @@ export default function LessonList() {
 
   const openFlashcards = (e, seg) => {
     e.stopPropagation();
-    const validCards = Array.isArray(seg.flashcards)
-      ? seg.flashcards
-          .map((c) => ({
-            front: String(c?.front || '').trim(),
-            back: String(c?.back || '').trim(),
-          }))
-          .filter((c) => c.front && c.back)
-      : [];
-
-    const cards =
-      validCards.length > 0
-        ? validCards
-        : [
-            {
-              front: seg.title,
-              back: seg.conciseText || seg.text,
-            },
-          ];
+    const cards = buildCardsFromSegment(seg);
+    const cleanHeaderTitle = isBrokenFlashcardString(seg.title)
+      ? `Segment ${seg.number || ''}`.trim()
+      : cleanFlashcardLabel(seg.title);
 
     setCardIndex(0);
     setIsFlipped(false);
     setFlashcardModal({
-      segmentTitle: seg.title,
+      segmentTitle: cleanHeaderTitle,
       cards,
     });
   };
@@ -216,12 +307,7 @@ export default function LessonList() {
               const isDone = studentState.completedSegmentIds.includes(seg.id);
               const isCurrent = seg.id === currentSegmentId;
               const isExpanded = expandedId === seg.id;
-              const validCardCount = Array.isArray(seg.flashcards)
-                ? seg.flashcards.filter(
-                    (c) => String(c?.front || '').trim() && String(c?.back || '').trim()
-                  ).length
-                : 0;
-              const cardCount = validCardCount > 0 ? validCardCount : 1;
+              const cardCount = buildCardsFromSegment(seg).length;
 
               return (
                 <article
@@ -356,7 +442,9 @@ export default function LessonList() {
               onClick={(e) => e.stopPropagation()}
               style={{
                 width: '100%',
-                maxWidth: '560px',
+                maxWidth: '680px',
+                maxHeight: '88vh',
+                overflowY: 'auto',
                 borderRadius: '18px',
                 padding: '1.5rem',
                 backgroundColor: 'var(--surface-glass, #ffffff)',
@@ -407,7 +495,17 @@ export default function LessonList() {
                 >
                   {isFlipped ? 'Answer / Explanation' : 'Prompt (click to flip)'}
                 </span>
-                <span style={{ fontSize: '1.05rem', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
+                <span
+                  style={{
+                    fontSize: '1.05rem',
+                    lineHeight: 1.65,
+                    whiteSpace: 'normal',
+                    overflowWrap: 'anywhere',
+                    wordBreak: 'normal',
+                    maxHeight: '45vh',
+                    overflowY: 'auto',
+                  }}
+                >
                   {isFlipped ? activeCard.back : activeCard.front}
                 </span>
               </button>

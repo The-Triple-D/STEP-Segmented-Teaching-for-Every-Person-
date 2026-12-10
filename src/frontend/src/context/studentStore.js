@@ -24,31 +24,128 @@ export const DEFAULT_PREFS = {
   preferredFormat: 'Read',
 };
 
+function normalizeSpace(raw) {
+  return String(raw || '')
+    .replace(/\s+#{1,6}\s+/g, ' ')
+    .replace(/^#{1,6}\s+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isBrokenString(str) {
+  const cleaned = normalizeSpace(str);
+  if (!cleaned) return true;
+  if (/\.\.\.$/.test(cleaned)) return true;
+  if (cleaned.length >= 120 && !/[.!?]["')\]]*$/.test(cleaned)) return true;
+  return false;
+}
+
+function extractSentences(text) {
+  const cleaned = normalizeSpace(text);
+  if (!cleaned) return [];
+  const matches = cleaned.match(/[^.!?]+(?:[.!?]+|$)/g);
+  return (matches || []).map((s) => s.trim()).filter(Boolean);
+}
+
+function extractShortTopic(text, fallback) {
+  const cleaned = normalizeSpace(text).replace(/[.!?]+$/, '');
+  if (!cleaned) return fallback;
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  const stop = new Set([
+    'when', 'we', 'say', 'the', 'of', 'a', 'an', 'and', 'or', 'to', 'in', 'is', 'are',
+    'this', 'that', 'it', 'for', 'on', 'with', 'as', 'be', 'by', 'from', 'there', 'these',
+  ]);
+  const keywords = words.filter((w) => !stop.has(w.toLowerCase()));
+  const chosen = keywords.length >= 2 ? keywords.slice(0, 4) : words.slice(0, 4);
+  return chosen.join(' ') || fallback;
+}
+
+function buildFlashcardsForSegment(seg, cleanText) {
+  const existing = Array.isArray(seg?.flashcards) ? seg.flashcards : [];
+  const validExisting = existing
+    .map((c) => ({
+      front: normalizeSpace(c?.front),
+      back: normalizeSpace(c?.back),
+    }))
+    .filter(
+      (c) =>
+        c.front &&
+        c.back &&
+        c.front.toLowerCase() !== c.back.toLowerCase() &&
+        !c.back.toLowerCase().includes(c.front.toLowerCase().slice(0, 45)) &&
+        !isBrokenString(c.front) &&
+        !isBrokenString(c.back)
+    );
+
+  if (validExisting.length > 0) {
+    return validExisting;
+  }
+
+  const sentences = extractSentences(cleanText);
+  const keyPoints = Array.isArray(seg?.keyPoints) ? seg.keyPoints : [];
+  const generated = [];
+  const segLabel = `Segment ${seg?.number || 1}`;
+
+  if (keyPoints.length > 0) {
+    keyPoints.forEach((kp, idx) => {
+      const summary = normalizeSpace(typeof kp === 'string' ? kp : kp?.summary);
+      const detail = normalizeSpace(typeof kp === 'string' ? '' : kp?.detail);
+      const sentence =
+        sentences[idx] || sentences[idx % Math.max(1, sentences.length)] || '';
+      const answer = !isBrokenString(detail)
+        ? detail
+        : !isBrokenString(sentence)
+          ? sentence
+          : !isBrokenString(summary)
+            ? summary
+            : '';
+
+      if (!answer) return;
+
+      const sourceForTopic = !isBrokenString(summary) ? summary : answer;
+      const topic = extractShortTopic(sourceForTopic, `Concept ${idx + 1}`);
+      const front = `What does ${segLabel} explain about ${topic}?`;
+
+      if (front.toLowerCase() !== answer.toLowerCase()) {
+        generated.push({ front, back: answer });
+      }
+    });
+  }
+
+  if (generated.length === 0 && sentences.length > 0) {
+    sentences.slice(0, 3).forEach((sentence, idx) => {
+      const next = sentences[idx + 1] || '';
+      const answer =
+        next && sentence.length < 110 ? `${sentence} ${next}`.trim() : sentence;
+      const topic = extractShortTopic(sentence, `Idea ${idx + 1}`);
+      const front = `What is covered about ${topic} in ${segLabel}?`;
+      if (front.toLowerCase() !== answer.toLowerCase()) {
+        generated.push({ front, back: answer });
+      }
+    });
+  }
+
+  if (generated.length === 0 && cleanText) {
+    generated.push({
+      front: `What are the key takeaways for ${segLabel}?`,
+      back: cleanText,
+    });
+  }
+
+  return generated;
+}
+
 function sanitizeSegment(seg) {
   if (!seg || typeof seg !== 'object') return seg;
-  const cleanText = String(seg.text || '')
-    .replace(/\s+#{1,6}\s+/g, ' ')
-    .replace(/^#{1,6}\s+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const cleanText = normalizeSpace(seg.text) || String(seg.text || '');
 
-  let cleanConcise = String(seg.conciseText || '')
-    .replace(/\s+#{1,6}\s+/g, ' ')
-    .replace(/^#{1,6}\s+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
+  let cleanConcise = normalizeSpace(seg.conciseText);
   if (cleanConcise && !/[.!?]["')\]]*$/.test(cleanConcise)) {
     const lastSpace = cleanConcise.lastIndexOf(' ');
     cleanConcise = `${lastSpace > 0 ? cleanConcise.slice(0, lastSpace).trim() : cleanConcise}.`;
   }
 
-  let cleanTitle = String(seg.title || '')
-    .replace(/\s+#{1,6}\s+/g, ' ')
-    .replace(/^#{1,6}\s+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
+  let cleanTitle = normalizeSpace(seg.title);
   if (cleanTitle.endsWith('...') && !cleanTitle.endsWith('....')) {
     const words = cleanTitle.slice(0, -3).trim().split(/\s+/).filter(Boolean);
     if (words.length >= 2) {
@@ -56,11 +153,14 @@ function sanitizeSegment(seg) {
     }
   }
 
+  const flashcards = buildFlashcardsForSegment(seg, cleanText);
+
   return {
     ...seg,
     title: cleanTitle || seg.title,
-    text: cleanText || seg.text,
+    text: cleanText,
     conciseText: cleanConcise || undefined,
+    flashcards,
   };
 }
 
