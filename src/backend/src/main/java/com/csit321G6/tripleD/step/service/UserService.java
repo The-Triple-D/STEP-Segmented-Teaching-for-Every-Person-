@@ -17,6 +17,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.csit321G6.tripleD.step.entity.InstructorEntity;
 import com.csit321G6.tripleD.step.entity.StudentEntity;
 import com.csit321G6.tripleD.step.entity.UserEntity;
 import com.csit321G6.tripleD.step.repository.InstructorRepository;
@@ -179,6 +180,15 @@ public class UserService {
             student.setCurrentStreak(0);
             student.setLastStudyDate(null);
             studentRepository.save(student);
+        }
+
+        if (Boolean.TRUE.equals(savedUser.getIsInstructor())) {
+            InstructorEntity instructor = new InstructorEntity();
+            instructor.setId(UUID.randomUUID().toString());
+            instructor.setUser(savedUser);
+            instructor.setBio("");
+            instructor.setExpertise("");
+            instructorRepository.save(instructor);
         }
 
         return savedUser;

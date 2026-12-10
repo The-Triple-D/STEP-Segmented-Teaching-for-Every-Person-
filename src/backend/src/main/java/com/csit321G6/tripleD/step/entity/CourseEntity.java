@@ -10,9 +10,16 @@ public class CourseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
-    private String id; 
+    private String id;
 
-    private String instructorId; 
+    @ManyToOne
+    @JoinColumn(name = "instructor_id")
+    @JsonIgnore
+    private InstructorEntity instructor;
+
+    @Transient
+    private String instructorId;
+
     private String title;
     private String description;
 
@@ -20,43 +27,51 @@ public class CourseEntity {
     @JsonIgnore
     private List<LessonEntity> lessons;
 
-    public String getId() { 
-        return id; 
+    public String getId() {
+        return id;
     }
 
-    public void setId(String id) { 
-        this.id = id; 
+    public void setId(String id) {
+        this.id = id;
     }
 
-    public String getInstructorId() { 
-        return instructorId; 
+    public InstructorEntity getInstructor() {
+        return instructor;
     }
 
-    public void setInstructorId(String instructorId) { 
-        this.instructorId = instructorId; 
+    public void setInstructor(InstructorEntity instructor) {
+        this.instructor = instructor;
     }
 
-    public String getTitle() { 
-        return title; 
+    public String getInstructorId() {
+        return instructor != null ? instructor.getId() : instructorId;
     }
 
-    public void setTitle(String title) { 
-        this.title = title; 
+    public void setInstructorId(String instructorId) {
+        this.instructorId = instructorId;
     }
 
-    public String getDescription() { 
-        return description; 
+    public String getTitle() {
+        return title;
     }
 
-    public void setDescription(String description) { 
-        this.description = description; 
+    public void setTitle(String title) {
+        this.title = title;
     }
 
-    public List<LessonEntity> getLessons() { 
-        return lessons; 
+    public String getDescription() {
+        return description;
     }
 
-    public void setLessons(List<LessonEntity> lessons) { 
-        this.lessons = lessons; 
+    public void setDescription(String description) {
+        this.description = description;
+    }
+
+    public List<LessonEntity> getLessons() {
+        return lessons;
+    }
+
+    public void setLessons(List<LessonEntity> lessons) {
+        this.lessons = lessons;
     }
 }
