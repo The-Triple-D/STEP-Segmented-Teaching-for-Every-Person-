@@ -59,7 +59,7 @@ public class InstructorService {
 
     public String deleteInstructor(String id) {
         getInstructorById(id);
-        if (courseRepository.existsByInstructorId(id)) {
+        if (courseRepository.existsByInstructor_Id(id)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "This instructor still has courses. Delete or reassign them first");
         }

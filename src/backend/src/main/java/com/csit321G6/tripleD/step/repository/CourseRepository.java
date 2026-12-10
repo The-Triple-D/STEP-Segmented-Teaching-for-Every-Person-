@@ -7,5 +7,5 @@ import com.csit321G6.tripleD.step.entity.CourseEntity;
 
 @Repository
 public interface CourseRepository extends JpaRepository<CourseEntity, String> {
-    boolean existsByInstructorId(String instructorId);
+    boolean existsByInstructor_Id(String instructorId);
 }

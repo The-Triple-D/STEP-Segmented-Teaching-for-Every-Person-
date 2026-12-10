@@ -2,6 +2,7 @@ const COURSE_API = 'http://localhost:8080/course/api';
 const LESSON_API = 'http://localhost:8080/lesson/api';
 const SEGMENT_API = 'http://localhost:8080/segment/api';
 const CHECKIN_API = 'http://localhost:8080/checkin/api';
+const INSTRUCTOR_API = 'http://localhost:8080/instructor/api';
 
 const TRANSITION_START =
   /^(?:first(?:ly)?|second(?:ly)?|third(?:ly)?|next|finally|lastly|however|therefore|in summary|to summarize|for example|for instance|in addition|moreover|meanwhile|as a result|on the other hand|overall)\b[,:]?/i;
@@ -341,17 +342,24 @@ function mapCheckInFromBackend(q) {
 }
 
 export async function fetchInstructorCoursesFromBackend(userId, signal) {
-  const [coursesRes, lessonsRes, segmentsRes, checkInsRes] = await Promise.all([
+  const [coursesRes, lessonsRes, segmentsRes, checkInsRes, instructorsRes] = await Promise.all([
     fetch(`${COURSE_API}/getAllCourses`, { signal }),
     fetch(`${LESSON_API}/getAllLessons`, { signal }),
     fetch(`${SEGMENT_API}/getAllSegments`, { signal }),
     fetch(`${CHECKIN_API}/getAllCheckIns`, { signal }),
+    fetch(`${INSTRUCTOR_API}/getAllInstructors`, { signal }).catch(() => ({ ok: false })),
   ]);
 
   const courses = await readJson(coursesRes, 'Failed to load courses.');
   const lessons = lessonsRes.ok ? await lessonsRes.json() : [];
   const segments = segmentsRes.ok ? await segmentsRes.json() : [];
   const checkIns = checkInsRes.ok ? await checkInsRes.json() : [];
+  const instructors = instructorsRes.ok ? await instructorsRes.json() : [];
+
+  const myInstructor = (Array.isArray(instructors) ? instructors : []).find(
+    (inst) => inst.userId === userId
+  );
+  const validInstructorIds = new Set([userId, myInstructor?.id].filter(Boolean));
 
   const checkInBySegment = new Map();
   for (const q of Array.isArray(checkIns) ? checkIns : []) {
@@ -375,7 +383,7 @@ export async function fetchInstructorCoursesFromBackend(userId, signal) {
   }
 
   const relevantCourses = (Array.isArray(courses) ? courses : []).filter(
-    (c) => !userId || !c.instructorId || c.instructorId === userId
+    (c) => !userId || !c.instructorId || validInstructorIds.has(c.instructorId)
   );
 
   return relevantCourses.map((course) => {

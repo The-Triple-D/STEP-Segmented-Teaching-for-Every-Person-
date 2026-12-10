@@ -138,10 +138,13 @@ export default function Layout() {
   const headerInfo = getTopbarHeader(pathname, user)
 
   useEffect(() => {
-    document.title = headerInfo?.title
-      ? `STEP ${headerInfo.title}`
-      : 'STEP Segmented Teaching for Every Person'
-  }, [headerInfo?.title, pathname])
+  const pageTitle = headerInfo?.title?.trim();
+  document.title = pageTitle
+    ? pageTitle.startsWith('STEP')
+      ? pageTitle
+      : `STEP ${pageTitle}`
+    : 'STEP Segmented Teaching for Every Person';
+}, [headerInfo?.title, pathname]);
 
   useEffect(() => {
     const handleOutsideClick = (e) => {

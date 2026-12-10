@@ -565,12 +565,12 @@ function SegmentPlayer({
       if (typeof window === 'undefined' || !('speechSynthesis' in window) || !fullListenText) {
         setLiveAnnouncement('Audio speech is not supported in this browser.');
         return;
-      }
+      } //checks if speech systhesis is available in the brower
 
       const sessionId = listenSessionRef.current + 1;
       listenSessionRef.current = sessionId;
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
+      window.speechSynthesis.cancel(); // stop any ongoing voices in naa
+      setIsSpeaking(false); //sets that there is no voice being spoken
 
       const progressRatio =
         totalAudioSeconds > 0 ? Math.min(Math.max(startSec / totalAudioSeconds, 0), 0.98) : 0;
@@ -589,15 +589,15 @@ function SegmentPlayer({
       const initialWord = findWordIndexAtChar(charOffset);
       setActiveWordIndex(initialWord);
 
-      const utterance = new SpeechSynthesisUtterance(spokenText);
-      utterance.rate = rate;
+      const utterance = new SpeechSynthesisUtterance(spokenText); // takes the text needed
+      utterance.rate = rate; // tells how fast the voice should be  
       utterance.onboundary = (event) => {
         if (listenSessionRef.current !== sessionId) return;
         if (event.name && event.name !== 'word') return;
         if (typeof event.charIndex === 'number') {
           const idx = findWordIndexAtChar(charOffset + event.charIndex);
           if (idx !== -1) {
-            setActiveWordIndex(idx);
+            setActiveWordIndex(idx); //highlights the word being spoken
           }
         }
       };
@@ -606,7 +606,7 @@ function SegmentPlayer({
         setIsPlaying(false);
         setAudioSeconds(totalAudioSeconds);
         setActiveWordIndex(-1);
-        revealCheckIn();
+        revealCheckIn();// shows the checkin question
       };
       utterance.onerror = () => {
         if (listenSessionRef.current !== sessionId) return;
@@ -614,7 +614,7 @@ function SegmentPlayer({
         setActiveWordIndex(-1);
       };
 
-      window.speechSynthesis.speak(utterance);
+      window.speechSynthesis.speak(utterance); //starts reading the text based on what was set in utterance
     },
     [audioSeconds, findWordIndexAtChar, fullListenText, revealCheckIn, speed, totalAudioSeconds]
   );
